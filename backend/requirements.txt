@@ -22,3 +22,7 @@ urllib3==2.8.0
 Werkzeug==3.1.9
 
 python-dotenv==1.2.4
+
+gunicorn==23.0.0
+
+Flask-CORS==5.0.0

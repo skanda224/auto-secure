@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import API_BASE from "../api";
 
 function IOCExplorer() {
   const [ioc, setIoc] = useState("");
@@ -27,7 +28,7 @@ function IOCExplorer() {
     try {
       setFetching(true);
 
-      const response = await fetch("/api/iocs");
+      const response = await fetch(`${API_BASE}/api/iocs`);
 
       if (!response.ok) {
         throw new Error("Unable to retrieve IOC records");
@@ -51,7 +52,7 @@ function IOCExplorer() {
     try {
       setHistoryLoading(true);
 
-      const response = await fetch("/api/otx/history");
+      const response = await fetch(`${API_BASE}/api/otx/history`);
 
       if (!response.ok) {
         throw new Error("Unable to retrieve OTX history");
@@ -86,7 +87,7 @@ function IOCExplorer() {
       setError("");
       setResult(null);
 
-      const response = await fetch("/api/iocs", {
+      const response = await fetch(`${API_BASE}/api/iocs`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -128,7 +129,7 @@ function IOCExplorer() {
       setOtxError("");
       setOtxResult(null);
 
-      const response = await fetch("/api/otx/lookup", {
+      const response = await fetch(`${API_BASE}/api/otx/lookup`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

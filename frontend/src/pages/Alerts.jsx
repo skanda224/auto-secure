@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import API_BASE from "../api";
 
 function Alerts() {
   const [alerts, setAlerts] = useState([]);
@@ -13,7 +14,7 @@ function Alerts() {
   useEffect(() => {
     const fetchAlerts = async () => {
       try {
-        const response = await fetch("/api/saved-alerts");
+        const response = await fetch(`${API_BASE}/api/saved-alerts`);
 
         if (!response.ok) {
           throw new Error("Unable to retrieve saved alerts");

@@ -1,4 +1,4 @@
-
+from flask_cors import CORS
 from flask import Flask, jsonify, request
 
 import ipaddress
@@ -29,6 +29,19 @@ from app.services.otx_service import lookup_otx
 
 
 app = Flask(__name__)
+
+# Initialize database for local and cloud deployment
+init_db()
+# Allow frontend to communicate with backend
+CORS(app, resources={
+    r"/api/*": {
+        "origins": [
+            "https://auto-secure-seven.vercel.app",
+            "http://localhost:5173",
+            "http://localhost:5174"
+        ]
+    }
+})
 
 
 # ==========================================

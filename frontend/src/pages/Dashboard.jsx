@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import API_BASE from "../api";
 
 function Dashboard() {
   const [totalEvents, setTotalEvents] = useState(0);
@@ -16,8 +17,8 @@ function Dashboard() {
   const fetchDashboardData = async () => {
     try {
       const [eventsResponse, alertsResponse] = await Promise.all([
-        fetch("/api/events"),
-        fetch("/api/saved-alerts"),
+        fetch(`${API_BASE}/api/events`),
+        fetch(`${API_BASE}/api/saved-alerts`),
       ]);
 
       if (!eventsResponse.ok || !alertsResponse.ok) {

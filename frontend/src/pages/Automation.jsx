@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import API_BASE from "../api";
 
 function Automation() {
   const [automations, setAutomations] = useState([]);
@@ -9,7 +10,7 @@ function Automation() {
 
   const fetchAutomations = async () => {
     try {
-      const response = await fetch("/api/automations");
+      const response = await fetch(`${API_BASE}/api/automations`);
 
       if (!response.ok) {
         throw new Error("Failed to load automations");
@@ -34,7 +35,7 @@ function Automation() {
       setUpdatingId(id);
       setError("");
 
-      const response = await fetch(`/api/automations/${id}`, {
+      const response = await fetch(`${API_BASE}/api/automations/${id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
