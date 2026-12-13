@@ -1,109 +1,109 @@
-import { useState } from "react";
+
+import { useEffect, useState } from "react";
 
 function Alerts() {
+  const [alerts, setAlerts] = useState([]);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [detectionFilter, setDetectionFilter] = useState("All");
   const [selectedAlert, setSelectedAlert] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const alerts = [
-    {
-      id: "ALT-001",
-      title: "Phishing URL detected",
-      type: "Phishing",
-      severity: "Critical",
-      status: "Open",
-      time: "2 min ago",
-      source: "IOC Analyzer",
-      description:
-        "A suspicious URL was identified and classified as a potential phishing indicator.",
-    },
-    {
-      id: "ALT-002",
-      title: "Suspicious IP detected",
-      type: "Network",
-      severity: "High",
-      status: "Open",
-      time: "8 min ago",
-      source: "Network Monitor",
-      description:
-        "Network traffic was observed communicating with a suspicious IP address.",
-    },
-    {
-      id: "ALT-003",
-      title: "Malware hash detected",
-      type: "Malware",
-      severity: "High",
-      status: "Investigating",
-      time: "15 min ago",
-      source: "Threat Intelligence",
-      description:
-        "A file hash matching a known malware indicator was detected.",
-    },
-    {
-      id: "ALT-004",
-      title: "Unusual DNS activity",
-      type: "DNS",
-      severity: "Medium",
-      status: "Open",
-      time: "24 min ago",
-      source: "DNS Monitor",
-      description:
-        "Unusual DNS request patterns were detected from an internal system.",
-    },
-    {
-      id: "ALT-005",
-      title: "Multiple failed login attempts",
-      type: "Authentication",
-      severity: "High",
-      status: "Resolved",
-      time: "41 min ago",
-      source: "Authentication Monitor",
-      description:
-        "Multiple failed authentication attempts were detected from the same source.",
-    },
-    {
-      id: "ALT-006",
-      title: "Port scanning activity",
-      type: "Network",
-      severity: "Medium",
-      status: "Resolved",
-      time: "1 hour ago",
-      source: "Network Monitor",
-      description:
-        "A host was observed scanning multiple ports on the monitored network.",
-    },
-  ];
+  useEffect(() => {
+    const fetchAlerts = async () => {
+      try {
+        const response = await fetch("/api/saved-alerts");
+
+        if (!response.ok) {
+          throw new Error("Unable to retrieve saved alerts");
+        }
+
+        const data = await response.json();
+        setAlerts(data.alerts ?? []);
+        setError("");
+      } catch (err) {
+        setError(err.message || "Backend connection failed");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAlerts();
+
+    const interval = setInterval(fetchAlerts, 15000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const criticalCount = alerts.filter(
+    (alert) => alert.severity?.toLowerCase() === "critical"
+  ).length;
+
+  const highCount = alerts.filter(
+    (alert) => alert.severity?.toLowerCase() === "high"
+  ).length;
+
+  const mediumCount = alerts.filter(
+    (alert) => alert.severity?.toLowerCase() === "medium"
+  ).length;
 
   const filteredAlerts = alerts.filter((alert) => {
+    const title = alert.threat || "";
+    const sourceIP = alert.source_ip || "";
+    const detection = alert.detection_method || "";
+    const id = String(alert.id ?? "");
+
+    const searchText = search.toLowerCase();
+
     const matchesSearch =
-      alert.title.toLowerCase().includes(search.toLowerCase()) ||
-      alert.type.toLowerCase().includes(search.toLowerCase()) ||
-      alert.id.toLowerCase().includes(search.toLowerCase());
+      title.toLowerCase().includes(searchText) ||
+      sourceIP.toLowerCase().includes(searchText) ||
+      detection.toLowerCase().includes(searchText) ||
+      id.toLowerCase().includes(searchText);
 
     const matchesSeverity =
-      severityFilter === "All" || alert.severity === severityFilter;
+      severityFilter === "All" ||
+      alert.severity?.toLowerCase() === severityFilter.toLowerCase();
 
-    const matchesStatus =
-      statusFilter === "All" || alert.status === statusFilter;
+    const matchesDetection =
+      detectionFilter === "All" ||
+      detection === detectionFilter;
 
-    return matchesSearch && matchesSeverity && matchesStatus;
+    return matchesSearch && matchesSeverity && matchesDetection;
   });
+
+  const formatDate = (date) => {
+    if (!date) return "Not available";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Not available";
+    }
+
+    return parsedDate.toLocaleString();
+  };
+
+  const getSeverityClass = (severity) => {
+    const value = severity?.toLowerCase();
+
+    if (value === "critical") return "risk-critical";
+    if (value === "high") return "risk-high";
+    if (value === "medium") return "risk-medium";
+
+    return "risk-low";
+  };
 
   return (
     <div className="page alerts-page">
 
-      {/* Header */}
-
       <div className="page-header">
         <div>
           <h1>Alerts</h1>
-          <p>
-            Monitor, investigate, and manage security alerts.
-          </p>
+          <p>Monitor, investigate, and manage security alerts.</p>
         </div>
       </div>
-
 
       {/* Alert Statistics */}
 
@@ -111,45 +111,37 @@ function Alerts() {
 
         <div className="stat-card">
           <span className="stat-icon">🚨</span>
-
           <div>
             <p>Total Alerts</p>
-            <h2>56</h2>
+            <h2>{loading ? "..." : alerts.length}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🔴</span>
-
           <div>
             <p>Critical</p>
-            <h2>8</h2>
+            <h2>{loading ? "..." : criticalCount}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🟠</span>
-
           <div>
             <p>High</p>
-            <h2>21</h2>
+            <h2>{loading ? "..." : highCount}</h2>
           </div>
         </div>
 
-
         <div className="stat-card">
           <span className="stat-icon">🔵</span>
-
           <div>
-            <p>Resolved</p>
-            <h2>34</h2>
+            <p>Medium</p>
+            <h2>{loading ? "..." : mediumCount}</h2>
           </div>
         </div>
 
       </div>
-
 
       {/* Filters */}
 
@@ -159,11 +151,10 @@ function Alerts() {
 
           <input
             type="text"
-            placeholder="Search alerts..."
+            placeholder="Search alerts, IP addresses..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-
 
           <select
             value={severityFilter}
@@ -173,51 +164,44 @@ function Alerts() {
             <option value="Critical">Critical</option>
             <option value="High">High</option>
             <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
           </select>
 
-
           <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            value={detectionFilter}
+            onChange={(e) => setDetectionFilter(e.target.value)}
           >
-            <option value="All">All Statuses</option>
-            <option value="Open">Open</option>
-            <option value="Investigating">Investigating</option>
-            <option value="Resolved">Resolved</option>
+            <option value="All">All Detection Methods</option>
+            <option value="Rule-based">Rule-based</option>
+            <option value="Machine Learning">Machine Learning</option>
           </select>
 
         </div>
 
       </div>
 
-
       {/* Alert Table */}
 
       <div className="panel alerts-list-panel">
 
         <div className="panel-header">
-
           <h3>Security Alerts</h3>
-
           <span>
-            {filteredAlerts.length} alerts
+            {loading ? "Loading..." : `${filteredAlerts.length} alerts`}
           </span>
-
         </div>
 
+        {error && <p className="no-alerts">{error}</p>}
 
         <div className="alerts-list">
 
           <div className="alert-list-row alert-list-header">
-
             <span>Alert</span>
-            <span>Type</span>
+            <span>Source IP</span>
             <span>Severity</span>
-            <span>Status</span>
-            <span>Time</span>
-
+            <span>Detection</span>
+            <span>Detected</span>
           </div>
-
 
           {filteredAlerts.map((alert) => (
 
@@ -228,52 +212,35 @@ function Alerts() {
             >
 
               <div className="alert-name">
-
-                <strong>{alert.title}</strong>
-
-                <small>{alert.id}</small>
-
+                <strong>{alert.threat}</strong>
+                <small>ALT-{String(alert.id).padStart(3, "0")}</small>
               </div>
 
-              <span>{alert.type}</span>
+              <span>{alert.source_ip || "Unknown"}</span>
 
-              <span
-                className={
-                  alert.severity === "Critical"
-                    ? "risk-critical"
-                    : alert.severity === "High"
-                    ? "risk-high"
-                    : "risk-medium"
-                }
-              >
+              <span className={getSeverityClass(alert.severity)}>
                 {alert.severity}
               </span>
 
-              <span className={`alert-state ${alert.status.toLowerCase()}`}>
-                {alert.status}
-              </span>
+              <span>{alert.detection_method || "Unknown"}</span>
 
               <span className="alert-time">
-                {alert.time}
+                {formatDate(alert.detected_at)}
               </span>
 
             </div>
 
           ))}
 
-
-          {filteredAlerts.length === 0 && (
-
+          {!loading && filteredAlerts.length === 0 && !error && (
             <div className="no-alerts">
               No alerts match your filters.
             </div>
-
           )}
 
         </div>
 
       </div>
-
 
       {/* Alert Details */}
 
@@ -284,8 +251,10 @@ function Alerts() {
           <div className="panel-header">
 
             <div>
-              <h3>{selectedAlert.title}</h3>
-              <span>{selectedAlert.id}</span>
+              <h3>{selectedAlert.threat}</h3>
+              <span>
+                ALT-{String(selectedAlert.id).padStart(3, "0")}
+              </span>
             </div>
 
             <button
@@ -297,52 +266,50 @@ function Alerts() {
 
           </div>
 
-
           <div className="alert-detail-grid">
 
             <div>
-              <span>Type</span>
-              <strong>{selectedAlert.type}</strong>
+              <span>Source IP</span>
+              <strong>{selectedAlert.source_ip || "Unknown"}</strong>
             </div>
 
             <div>
               <span>Severity</span>
-
-              <strong
-                className={
-                  selectedAlert.severity === "Critical"
-                    ? "risk-critical"
-                    : selectedAlert.severity === "High"
-                    ? "risk-high"
-                    : "risk-medium"
-                }
-              >
+              <strong className={getSeverityClass(selectedAlert.severity)}>
                 {selectedAlert.severity}
               </strong>
             </div>
 
             <div>
-              <span>Status</span>
-              <strong>{selectedAlert.status}</strong>
+              <span>Detection Method</span>
+              <strong>{selectedAlert.detection_method || "Unknown"}</strong>
             </div>
 
             <div>
-              <span>Source</span>
-              <strong>{selectedAlert.source}</strong>
+              <span>Model Agreement</span>
+              <strong>{selectedAlert.model_agreement || "Not applicable"}</strong>
+            </div>
+
+            <div>
+              <span>Detected At</span>
+              <strong>{formatDate(selectedAlert.detected_at)}</strong>
             </div>
 
           </div>
 
-
           <div className="alert-description">
-
             <span>Description</span>
-
-            <p>
-              {selectedAlert.description}
-            </p>
-
+            <p>{selectedAlert.reason || "No additional description available."}</p>
           </div>
+
+          {selectedAlert.ml_predictions && (
+            <div className="alert-description">
+              <span>Machine Learning Predictions</span>
+              <pre>
+                {JSON.stringify(selectedAlert.ml_predictions, null, 2)}
+              </pre>
+            </div>
+          )}
 
         </div>
 

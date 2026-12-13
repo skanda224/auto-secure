@@ -1,208 +1,233 @@
+
+import { useEffect, useState } from "react";
+
 function Analytics() {
-  const monthlyThreats = [
-    { month: "Jan", value: 42 },
-    { month: "Feb", value: 58 },
-    { month: "Mar", value: 51 },
-    { month: "Apr", value: 73 },
-    { month: "May", value: 65 },
-    { month: "Jun", value: 88 },
-    { month: "Jul", value: 76 },
-    { month: "Aug", value: 94 },
+  const [totalEvents, setTotalEvents] = useState(0);
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchAnalytics = async () => {
+      try {
+        const [eventsResponse, alertsResponse] = await Promise.all([
+          fetch("/api/events"),
+          fetch("/api/saved-alerts"),
+        ]);
+
+        if (!eventsResponse.ok || !alertsResponse.ok) {
+          throw new Error("Unable to retrieve analytics data");
+        }
+
+        const eventsData = await eventsResponse.json();
+        const alertsData = await alertsResponse.json();
+
+        setTotalEvents(eventsData.total_events ?? 0);
+        setAlerts(alertsData.alerts ?? []);
+        setError("");
+      } catch (err) {
+        setError(err.message || "Backend connection failed");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAnalytics();
+    const interval = setInterval(fetchAnalytics, 15000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const getCount = (severity) =>
+    alerts.filter(
+      (alert) => alert.severity?.toLowerCase() === severity.toLowerCase()
+    ).length;
+
+  const criticalCount = getCount("critical");
+  const highCount = getCount("high");
+  const mediumCount = getCount("medium");
+  const lowCount = getCount("low");
+
+  const mlCount = alerts.filter(
+    (alert) => alert.detection_method === "Machine Learning"
+  ).length;
+
+  const ruleCount = alerts.filter(
+    (alert) => alert.detection_method === "Rule-based"
+  ).length;
+
+  const hybridCount = alerts.filter(
+    (alert) => alert.detection_method === "Hybrid Detection"
+  ).length;
+
+  const otherCount = alerts.filter(
+    (alert) =>
+      !["Machine Learning", "Rule-based", "Hybrid Detection"].includes(
+        alert.detection_method
+      )
+  ).length;
+
+  const severityData = [
+    { name: "Critical", value: criticalCount },
+    { name: "High", value: highCount },
+    { name: "Medium", value: mediumCount },
+    { name: "Low", value: lowCount },
   ];
 
-  const threatTypes = [
-    { name: "Malware", value: 38 },
-    { name: "Phishing", value: 27 },
-    { name: "Botnet", value: 19 },
-    { name: "Suspicious IP", value: 16 },
+  const detectionData = [
+    { name: "Rule-based", value: ruleCount },
+    { name: "Machine Learning", value: mlCount },
+    { name: "Hybrid Detection", value: hybridCount },
+    { name: "Other", value: otherCount },
   ];
+
+  const maxSeverity = Math.max(
+    ...severityData.map((item) => item.value),
+    1
+  );
+
+  const getPercentage = (count) =>
+    alerts.length === 0
+      ? "0.0"
+      : ((count / alerts.length) * 100).toFixed(1);
+
+  const alertRate =
+    totalEvents === 0
+      ? "0.0"
+      : ((alerts.length / totalEvents) * 100).toFixed(1);
 
   return (
     <div className="page analytics-page">
-
-      {/* Header */}
-
       <div className="page-header">
         <div>
           <h1>Analytics</h1>
-          <p>
-            Analyze threat trends and security intelligence over time.
-          </p>
+          <p>Analyze threat trends and security intelligence.</p>
         </div>
       </div>
 
-
-      {/* Overview Cards */}
+      {error && <p className="no-alerts">{error}</p>}
 
       <div className="stats-grid analytics-stats">
-
         <div className="stat-card">
           <span className="stat-icon">📈</span>
-
           <div>
-            <p>Total Threats</p>
-            <h2>1,842</h2>
+            <p>Total Events</p>
+            <h2>{loading ? "..." : totalEvents}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🔎</span>
-
           <div>
-            <p>IOCs Analyzed</p>
-            <h2>5,624</h2>
+            <p>Saved Alerts</p>
+            <h2>{loading ? "..." : alerts.length}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🚨</span>
-
           <div>
-            <p>Critical Events</p>
-            <h2>127</h2>
+            <p>Critical Alerts</p>
+            <h2>{loading ? "..." : criticalCount}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🛡️</span>
-
           <div>
-            <p>Threats Blocked</p>
-            <h2>936</h2>
+            <p>ML Detections</p>
+            <h2>{loading ? "..." : mlCount}</h2>
           </div>
         </div>
-
       </div>
 
-
-      {/* Charts */}
-
       <div className="analytics-panels">
-
-        {/* Threat Trend */}
-
         <div className="panel">
-
           <div className="panel-header">
-            <h3>Threat Trend</h3>
-            <span>Last 8 months</span>
+            <h3>Severity Distribution</h3>
+            <span>Saved alerts</span>
           </div>
-
 
           <div className="analytics-chart">
-
-            {monthlyThreats.map((item) => (
-
-              <div className="analytics-bar-container" key={item.month}>
-
+            {severityData.map((item) => (
+              <div className="analytics-bar-container" key={item.name}>
                 <div
                   className="analytics-bar"
-                  style={{ height: `${item.value}%` }}
-                  title={`${item.month}: ${item.value} threats`}
+                  style={{
+                    height: `${(item.value / maxSeverity) * 100}%`,
+                  }}
+                  title={`${item.name}: ${item.value} alerts`}
                 ></div>
-
-                <span>{item.month}</span>
-
+                <span>{item.name}</span>
+                <small>{item.value}</small>
               </div>
-
             ))}
-
           </div>
-
         </div>
 
-
-        {/* Threat Types */}
-
         <div className="panel">
-
           <div className="panel-header">
-            <h3>Threat Types</h3>
-            <span>Distribution</span>
+            <h3>Detection Methods</h3>
+            <span>Saved alerts</span>
           </div>
 
-
           <div className="analytics-threat-list">
-
-            {threatTypes.map((item) => (
-
-              <div
-                className="analytics-threat-item"
-                key={item.name}
-              >
-
+            {detectionData.map((item) => (
+              <div className="analytics-threat-item" key={item.name}>
                 <div className="analytics-threat-name">
-
                   <span className="threat-dot"></span>
-
                   <span>{item.name}</span>
-
                 </div>
 
                 <div className="analytics-progress-container">
-
                   <div
                     className="analytics-progress"
-                    style={{ width: `${item.value}%` }}
+                    style={{
+                      width: `${getPercentage(item.value)}%`,
+                    }}
                   ></div>
-
                 </div>
 
-                <strong>{item.value}%</strong>
-
+                <strong>{item.value}</strong>
               </div>
-
             ))}
-
           </div>
-
         </div>
-
       </div>
-
-
-      {/* Security Summary */}
 
       <div className="panel analytics-summary">
-
         <div className="panel-header">
-
           <h3>Security Summary</h3>
-
-          <span>Current analysis</span>
-
+          <span>Calculated from backend records</span>
         </div>
-
 
         <div className="summary-grid">
-
           <div className="summary-item">
-            <span>Threat Detection Rate</span>
-            <strong>94.2%</strong>
+            <span>Critical Alert Share</span>
+            <strong>{loading ? "..." : `${getPercentage(criticalCount)}%`}</strong>
           </div>
 
           <div className="summary-item">
-            <span>False Positive Rate</span>
-            <strong>4.8%</strong>
+            <span>High Alert Share</span>
+            <strong>{loading ? "..." : `${getPercentage(highCount)}%`}</strong>
           </div>
 
           <div className="summary-item">
-            <span>Average Response Time</span>
-            <strong>2.4 min</strong>
+            <span>ML Alert Share</span>
+            <strong>{loading ? "..." : `${getPercentage(mlCount)}%`}</strong>
           </div>
 
           <div className="summary-item">
-            <span>Active Intelligence Sources</span>
-            <strong>12</strong>
+            <span>Hybrid Detections</span>
+            <strong>{loading ? "..." : hybridCount}</strong>
           </div>
 
+          <div className="summary-item">
+            <span>Alerts per 100 Events</span>
+            <strong>{loading ? "..." : alertRate}</strong>
+          </div>
         </div>
-
       </div>
-
     </div>
   );
 }

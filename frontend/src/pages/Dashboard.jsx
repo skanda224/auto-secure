@@ -1,168 +1,231 @@
+
+import { useEffect, useState } from "react";
+
 function Dashboard() {
-  const threatActivity = [
-    { day: "Mon", value: 45 },
-    { day: "Tue", value: 72 },
-    { day: "Wed", value: 58 },
-    { day: "Thu", value: 90 },
-    { day: "Fri", value: 65 },
-    { day: "Sat", value: 38 },
-    { day: "Sun", value: 76 },
-  ];
+  const [totalEvents, setTotalEvents] = useState(0);
+  const [events, setEvents] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // ==========================================
+  // FETCH DASHBOARD DATA
+  // ==========================================
+
+  const fetchDashboardData = async () => {
+    try {
+      const [eventsResponse, alertsResponse] = await Promise.all([
+        fetch("/api/events"),
+        fetch("/api/saved-alerts"),
+      ]);
+
+      if (!eventsResponse.ok || !alertsResponse.ok) {
+        throw new Error("Unable to fetch dashboard data");
+      }
+
+      const eventsData = await eventsResponse.json();
+      const alertsData = await alertsResponse.json();
+
+      setTotalEvents(eventsData.total_events ?? 0);
+      setEvents(eventsData.events ?? []);
+      setAlerts(alertsData.alerts ?? []);
+
+      setError("");
+    } catch (err) {
+      setError(err.message || "Backend connection failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ==========================================
+  // AUTOMATIC REFRESH
+  // ==========================================
+
+  useEffect(() => {
+    fetchDashboardData();
+
+    const interval = setInterval(fetchDashboardData, 15000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // ==========================================
+  // ALERT STATISTICS
+  // ==========================================
+
+  const getSeverityCount = (severity) => {
+    return alerts.filter(
+      (alert) =>
+        alert.severity?.toLowerCase() === severity.toLowerCase()
+    ).length;
+  };
+
+  const criticalCount = getSeverityCount("critical");
+  const highCount = getSeverityCount("high");
+  const mediumCount = getSeverityCount("medium");
+  const lowCount = getSeverityCount("low");
+
+  const ruleBasedCount = alerts.filter(
+    (alert) =>
+      alert.detection_method?.toLowerCase().includes("rule")
+  ).length;
+
+  const mlCount = alerts.filter(
+    (alert) =>
+      alert.detection_method?.toLowerCase().includes("machine learning")
+  ).length;
+
+  const hybridCount = alerts.filter(
+    (alert) =>
+      alert.detection_method?.toLowerCase().includes("hybrid")
+  ).length;
+
+  // ==========================================
+  // DATE FORMATTER
+  // ==========================================
+
+  const formatDate = (date) => {
+    if (!date) return "Unknown";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Unknown";
+    }
+
+    return parsedDate.toLocaleString();
+  };
+
+  // ==========================================
+  // THREAT DISTRIBUTION
+  // ==========================================
 
   const threatDistribution = [
-    { name: "Malware", value: 38 },
-    { name: "Phishing", value: 27 },
-    { name: "Botnet", value: 19 },
-    { name: "Suspicious IP", value: 16 },
+    { name: "Critical", value: criticalCount },
+    { name: "High", value: highCount },
+    { name: "Medium", value: mediumCount },
+    { name: "Low", value: lowCount },
   ];
+
+  // ==========================================
+  // DASHBOARD UI
+  // ==========================================
 
   return (
     <div className="dashboard">
-
-      {/* =========================
-          DASHBOARD HEADER
-      ========================= */}
 
       <div className="dashboard-header">
         <h1>Dashboard</h1>
         <p>Monitor threats and security activity</p>
       </div>
 
+      {error && (
+        <div className="analysis-message">
+          <span>⚠️</span>
+          <div>
+            <strong>Dashboard connection error</strong>
+            <p>{error}</p>
+          </div>
+        </div>
+      )}
 
-      {/* =========================
-          STATISTICS CARDS
-      ========================= */}
+      {/* ======================================
+          STATISTICS
+      ====================================== */}
 
       <div className="stats-grid">
 
         <div className="stat-card">
           <span className="stat-icon">🔎</span>
-
           <div>
-            <p>Total IOCs</p>
-            <h2>1,248</h2>
+            <p>Total Events</p>
+            <h2>{loading ? "..." : totalEvents}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">⚠️</span>
-
           <div>
-            <p>Active Threats</p>
-            <h2>342</h2>
+            <p>Total Alerts</p>
+            <h2>{loading ? "..." : alerts.length}</h2>
           </div>
         </div>
-
 
         <div className="stat-card">
           <span className="stat-icon">🚨</span>
-
           <div>
             <p>Critical Threats</p>
-            <h2>18</h2>
+            <h2>{loading ? "..." : criticalCount}</h2>
           </div>
         </div>
 
-
         <div className="stat-card">
           <span className="stat-icon">🔔</span>
-
           <div>
-            <p>Open Alerts</p>
-            <h2>56</h2>
+            <p>High Severity</p>
+            <h2>{loading ? "..." : highCount}</h2>
           </div>
         </div>
 
       </div>
 
-
-      {/* =========================
-          DASHBOARD PANELS
-      ========================= */}
+      {/* ======================================
+          THREAT OVERVIEW AND DETECTION SUMMARY
+      ====================================== */}
 
       <div className="dashboard-panels">
 
-
-        {/* =========================
-            THREAT ACTIVITY
-        ========================= */}
-
         <div className="panel">
 
           <div className="panel-header">
-            <h3>Threat Activity</h3>
-            <span>Last 7 days</span>
+            <h3>Threat Overview</h3>
+            <span>Saved alerts</span>
           </div>
-
-
-          <div className="activity-chart">
-
-            {threatActivity.map((item) => (
-              <div
-                className="bar"
-                key={item.day}
-                style={{ height: `${item.value}%` }}
-                title={`${item.day}: ${item.value} threats`}
-              >
-              </div>
-            ))}
-
-          </div>
-
-
-          <div className="chart-labels">
-
-            {threatActivity.map((item) => (
-              <span key={item.day}>
-                {item.day}
-              </span>
-            ))}
-
-          </div>
-
-        </div>
-
-
-        {/* =========================
-            THREAT DISTRIBUTION
-        ========================= */}
-
-        <div className="panel">
-
-          <div className="panel-header">
-            <h3>Threat Distribution</h3>
-            <span>Current</span>
-          </div>
-
 
           <div className="threat-list">
 
             {threatDistribution.map((item) => (
-
-              <div
-                className="threat-item"
-                key={item.name}
-              >
-
+              <div className="threat-item" key={item.name}>
                 <div>
-
                   <span className="threat-dot"></span>
-
-                  <span>
-                    {item.name}
-                  </span>
-
+                  <span>{item.name}</span>
                 </div>
 
-
                 <strong>
-                  {item.value}%
+                  {loading ? "..." : item.value}
                 </strong>
-
               </div>
-
             ))}
+
+          </div>
+
+        </div>
+
+        <div className="panel">
+
+          <div className="panel-header">
+            <h3>Detection Summary</h3>
+            <span>Detection methods</span>
+          </div>
+
+          <div className="threat-list">
+
+            <div className="threat-item">
+              <span>Rule-based</span>
+              <strong>{loading ? "..." : ruleBasedCount}</strong>
+            </div>
+
+            <div className="threat-item">
+              <span>Machine Learning</span>
+              <strong>{loading ? "..." : mlCount}</strong>
+            </div>
+
+            <div className="threat-item">
+              <span>Hybrid Detection</span>
+              <strong>{loading ? "..." : hybridCount}</strong>
+            </div>
 
           </div>
 
@@ -170,133 +233,103 @@ function Dashboard() {
 
       </div>
 
-
-      {/* =========================
-          RECENT ALERTS
-      ========================= */}
+      {/* ======================================
+          RECENT SECURITY EVENTS
+      ====================================== */}
 
       <div className="panel recent-alerts">
 
         <div className="panel-header">
-
-          <h3>Recent Alerts</h3>
-
-          <span>
-            Latest security events
-          </span>
-
+          <h3>Recent Security Events</h3>
+          <span>{events.length} retrieved events</span>
         </div>
-
 
         <div className="alerts-table">
 
+          <div className="alert-row alert-header">
+            <span>Event Type</span>
+            <span>Source IP</span>
+            <span>Severity</span>
+            <span>Timestamp</span>
+          </div>
 
-          {/* Table Header */}
+          {loading ? (
+            <p>Loading security events...</p>
+          ) : events.length === 0 ? (
+            <p>No security events recorded yet.</p>
+          ) : (
+            events.slice(0, 5).map((event) => (
+              <div className="alert-row" key={event.id}>
+                <span>{event.event_type || "Unknown"}</span>
+
+                <span>{event.source_ip || "Unknown"}</span>
+
+                <span
+                  className={`severity ${
+                    event.severity?.toLowerCase() || "low"
+                  }`}
+                >
+                  {event.severity || "Unknown"}
+                </span>
+
+                <span>
+                  {formatDate(event.timestamp)}
+                </span>
+              </div>
+            ))
+          )}
+
+        </div>
+
+      </div>
+
+      {/* ======================================
+          RECENT THREAT ALERTS
+      ====================================== */}
+
+      <div className="panel recent-alerts">
+
+        <div className="panel-header">
+          <h3>Recent Threat Alerts</h3>
+          <span>Latest saved security alerts</span>
+        </div>
+
+        <div className="alerts-table">
 
           <div className="alert-row alert-header">
-
             <span>Threat</span>
-
-            <span>Type</span>
-
+            <span>Source IP</span>
             <span>Severity</span>
-
-            <span>Status</span>
-
+            <span>Detection</span>
           </div>
 
+          {loading ? (
+            <p>Loading alerts...</p>
+          ) : alerts.length === 0 ? (
+            <p>No saved alerts yet.</p>
+          ) : (
+            alerts.slice(0, 5).map((alert) => (
+              <div className="alert-row" key={alert.id}>
 
-          {/* Alert 1 */}
+                <span>{alert.threat || "Unknown threat"}</span>
 
-          <div className="alert-row">
+                <span>{alert.source_ip || "Unknown"}</span>
 
-            <span>
-              Suspicious IP detected
-            </span>
+                <span
+                  className={`severity ${
+                    alert.severity?.toLowerCase() || "low"
+                  }`}
+                >
+                  {alert.severity || "Unknown"}
+                </span>
 
-            <span>
-              Network
-            </span>
+                <span className="alert-status">
+                  {alert.detection_method || "Rule-based"}
+                </span>
 
-            <span className="severity high">
-              High
-            </span>
-
-            <span className="alert-status">
-              Open
-            </span>
-
-          </div>
-
-
-          {/* Alert 2 */}
-
-          <div className="alert-row">
-
-            <span>
-              Phishing URL detected
-            </span>
-
-            <span>
-              Phishing
-            </span>
-
-            <span className="severity critical">
-              Critical
-            </span>
-
-            <span className="alert-status">
-              Open
-            </span>
-
-          </div>
-
-
-          {/* Alert 3 */}
-
-          <div className="alert-row">
-
-            <span>
-              Malware hash detected
-            </span>
-
-            <span>
-              Malware
-            </span>
-
-            <span className="severity high">
-              High
-            </span>
-
-            <span className="alert-status">
-              Investigating
-            </span>
-
-          </div>
-
-
-          {/* Alert 4 */}
-
-          <div className="alert-row">
-
-            <span>
-              Unusual DNS activity
-            </span>
-
-            <span>
-              DNS
-            </span>
-
-            <span className="severity medium">
-              Medium
-            </span>
-
-            <span className="alert-status">
-              Open
-            </span>
-
-          </div>
-
+              </div>
+            ))
+          )}
 
         </div>
 

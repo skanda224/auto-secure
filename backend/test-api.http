@@ -1,0 +1,13 @@
+
+### Test 1: Check stored security events
+GET http://127.0.0.1:5000/api/events
+
+###
+
+### Test 2: Check generated security alerts
+GET http://127.0.0.1:5000/api/alerts
+
+###
+
+### Test 3: Check backend health
+GET http://127.0.0.1:5000/health

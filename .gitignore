@@ -1,0 +1,51 @@
+
+# Environment files and secrets
+.env
+.env.*
+.env.txt
+!.env.example
+
+# Python virtual environments
+.venv/
+.venv*/
+venv/
+env/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+
+# Frontend dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
+
+
+# Nested Python environments
+**/.venv/
+**/venv/
+**/env/
+
+# Python cache files
+**/__pycache__/
+**/*.pyc
+
+# Local databases and temporary test input
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+backend/ml_test.json

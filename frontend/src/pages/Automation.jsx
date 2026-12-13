@@ -1,59 +1,69 @@
-import { useState } from "react";
+
+import { useEffect, useState } from "react";
 
 function Automation() {
-  const [automations, setAutomations] = useState([
-    {
-      id: 1,
-      name: "IOC Enrichment",
-      description: "Automatically enrich newly detected indicators.",
-      trigger: "New IOC detected",
-      action: "Threat Intelligence Lookup",
-      enabled: true,
-    },
-    {
-      id: 2,
-      name: "Critical Alert Response",
-      description: "Automatically process critical security alerts.",
-      trigger: "Critical alert",
-      action: "Create Investigation",
-      enabled: true,
-    },
-    {
-      id: 3,
-      name: "Phishing Analysis",
-      description: "Analyze suspicious URLs and phishing indicators.",
-      trigger: "Suspicious URL",
-      action: "Phishing Analyzer",
-      enabled: false,
-    },
-    {
-      id: 4,
-      name: "Threat Notification",
-      description: "Send notifications when high-risk threats are detected.",
-      trigger: "High risk detected",
-      action: "Generate Alert",
-      enabled: true,
-    },
-  ]);
+  const [automations, setAutomations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [updatingId, setUpdatingId] = useState(null);
 
-  const toggleAutomation = (id) => {
-    setAutomations((current) =>
-      current.map((automation) =>
-        automation.id === id
-          ? { ...automation, enabled: !automation.enabled }
-          : automation
-      )
-    );
+  const fetchAutomations = async () => {
+    try {
+      const response = await fetch("/api/automations");
+
+      if (!response.ok) {
+        throw new Error("Failed to load automations");
+      }
+
+      const data = await response.json();
+      setAutomations(data.automations || []);
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAutomations();
+  }, []);
+
+  const toggleAutomation = async (id, currentStatus) => {
+    try {
+      setUpdatingId(id);
+      setError("");
+
+      const response = await fetch(`/api/automations/${id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          enabled: !currentStatus,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to update automation");
+      }
+
+      await fetchAutomations();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const activeCount = automations.filter(
-    (automation) => automation.enabled
+    (automation) => Boolean(automation.enabled)
   ).length;
 
   return (
     <div className="page automation-page">
-
-      {/* Header */}
 
       <div className="page-header">
         <div>
@@ -64,169 +74,146 @@ function Automation() {
         </div>
       </div>
 
-
-      {/* Statistics */}
-
       <div className="stats-grid automation-stats">
 
         <div className="stat-card">
           <span className="stat-icon">⚙️</span>
-
           <div>
             <p>Total Automations</p>
             <h2>{automations.length}</h2>
           </div>
         </div>
 
-
         <div className="stat-card">
           <span className="stat-icon">🟢</span>
-
           <div>
             <p>Active</p>
             <h2>{activeCount}</h2>
           </div>
         </div>
 
-
         <div className="stat-card">
           <span className="stat-icon">🤖</span>
-
           <div>
-            <p>Automated Actions</p>
-            <h2>284</h2>
+            <p>Recorded Executions</p>
+            <h2>
+              {automations.reduce(
+                (total, item) => total + Number(item.execution_count || 0),
+                0
+              )}
+            </h2>
           </div>
         </div>
 
-
         <div className="stat-card">
           <span className="stat-icon">⏱️</span>
-
           <div>
             <p>Last Execution</p>
-            <h2>2m</h2>
+            <h2>
+              {automations.some((item) => item.last_executed_at)
+                ? "Recorded"
+                : "None"}
+            </h2>
           </div>
         </div>
 
       </div>
-
-
-      {/* Automation List */}
 
       <div className="panel automation-panel">
 
         <div className="panel-header">
-
           <h3>Security Automations</h3>
-
-          <span>
-            {activeCount} active workflows
-          </span>
-
+          <span>{activeCount} active workflows</span>
         </div>
 
+        {loading ? (
+          <p>Loading automations...</p>
+        ) : error && automations.length === 0 ? (
+          <p>{error}</p>
+        ) : (
+          <div className="automation-list">
 
-        <div className="automation-list">
+            {automations.map((automation) => (
 
-          {automations.map((automation) => (
+              <div className="automation-card" key={automation.id}>
 
-            <div
-              className="automation-card"
-              key={automation.id}
-            >
+                <div className="automation-icon">⚡</div>
 
-              <div className="automation-icon">
-                ⚡
-              </div>
+                <div className="automation-info">
 
+                  <div className="automation-title">
+                    <strong>{automation.name}</strong>
 
-              <div className="automation-info">
+                    <span
+                      className={
+                        Boolean(automation.enabled)
+                          ? "automation-status active"
+                          : "automation-status disabled"
+                      }
+                    >
+                      {Boolean(automation.enabled) ? "Active" : "Disabled"}
+                    </span>
+                  </div>
 
-                <div className="automation-title">
+                  <p>{automation.description}</p>
 
-                  <strong>
-                    {automation.name}
-                  </strong>
+                  <div className="automation-flow">
+                    <span>
+                      Trigger: <strong>{automation.trigger_condition}</strong>
+                    </span>
 
-                  <span
-                    className={
-                      automation.enabled
-                        ? "automation-status active"
-                        : "automation-status disabled"
-                    }
-                  >
-                    {automation.enabled ? "Active" : "Disabled"}
-                  </span>
+                    <span className="flow-arrow">→</span>
+
+                    <span>
+                      Action: <strong>{automation.action}</strong>
+                    </span>
+                  </div>
 
                 </div>
 
-
-                <p>
-                  {automation.description}
-                </p>
-
-
-                <div className="automation-flow">
-
-                  <span>
-                    Trigger: <strong>{automation.trigger}</strong>
-                  </span>
-
-                  <span className="flow-arrow">
-                    →
-                  </span>
-
-                  <span>
-                    Action: <strong>{automation.action}</strong>
-                  </span>
-
-                </div>
+                <button
+                  className={`automation-toggle ${
+                    Boolean(automation.enabled) ? "enabled" : ""
+                  }`}
+                  onClick={() =>
+                    toggleAutomation(
+                      automation.id,
+                      Boolean(automation.enabled)
+                    )
+                  }
+                  disabled={updatingId === automation.id}
+                  aria-label={`Toggle ${automation.name}`}
+                >
+                  <span></span>
+                </button>
 
               </div>
 
+            ))}
 
-              <button
-                className={`automation-toggle ${
-                  automation.enabled ? "enabled" : ""
-                }`}
-                onClick={() => toggleAutomation(automation.id)}
-              >
-                <span></span>
-              </button>
+          </div>
+        )}
 
-            </div>
-
-          ))}
-
-        </div>
+        {error && automations.length > 0 && (
+          <p>{error}</p>
+        )}
 
       </div>
-
-
-      {/* Agentic AI Section */}
 
       <div className="panel agentic-panel">
 
         <div className="panel-header">
-
           <h3>🤖 Agentic Security Engine</h3>
-
           <span>Prototype</span>
-
         </div>
-
 
         <div className="agentic-content">
 
-          <div className="agentic-icon">
-            🧠
-          </div>
+          <div className="agentic-icon">🧠</div>
 
           <div>
 
-            <h3>
-              Autonomous Threat Investigation
-            </h3>
+            <h3>Autonomous Threat Investigation</h3>
 
             <p>
               The future version of this platform will use an AI agent
@@ -236,25 +223,15 @@ function Automation() {
             </p>
 
             <div className="agent-flow">
-
               <span>IOC Detected</span>
-
               <span>→</span>
-
               <span>AI Agent</span>
-
               <span>→</span>
-
               <span>Enrichment</span>
-
               <span>→</span>
-
               <span>Risk Analysis</span>
-
               <span>→</span>
-
               <span>Alert</span>
-
             </div>
 
           </div>
