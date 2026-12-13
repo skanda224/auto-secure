@@ -49,3 +49,12 @@ dist-ssr/
 **/*.sqlite
 **/*.sqlite3
 backend/ml_test.json
+
+# Local backups and secrets
+local_backup.json
+.env
+.env.*
+!.env.example
+
+# Local database code backup
+backend/database_sqlite_backup.py
