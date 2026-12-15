@@ -1,7 +1,8 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+const REQUEST_TIMEOUT = 12000;
 
 function getLocationStatus(ip) {
   if (!ip) return "Unknown";
@@ -28,44 +29,90 @@ function getLocationStatus(ip) {
   return "Geolocation not available";
 }
 
+async function fetchWithTimeout(url) {
+  const controller = new AbortController();
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    REQUEST_TIMEOUT
+  );
+
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Server returned ${response.status}`);
+    }
+
+    return await response.json();
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("Request timed out after 12 seconds.");
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function ThreatMap() {
   const [events, setEvents] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [selectedThreat, setSelectedThreat] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const fetchThreatData = async () => {
-    try {
-      const [eventsResponse, alertsResponse] = await Promise.all([
-        fetch(`${API_BASE}/api/events`),
-        fetch(`${API_BASE}/api/saved-alerts`),
-      ]);
-
-      if (!eventsResponse.ok || !alertsResponse.ok) {
-        throw new Error("Unable to fetch threat data from backend.");
-      }
-
-      const eventsData = await eventsResponse.json();
-      const alertsData = await alertsResponse.json();
-
-      setEvents(eventsData.events || []);
-      setAlerts(alertsData.alerts || []);
-      setError("");
-    } catch (err) {
-      setError(err.message || "Backend connection failed.");
-    } finally {
-      setLoading(false);
+  const fetchThreatData = useCallback(async (manual = false) => {
+    if (manual) {
+      setRefreshing(true);
     }
-  };
+
+    const results = await Promise.allSettled([
+      fetchWithTimeout(`${API_BASE}/api/events`),
+      fetchWithTimeout(`${API_BASE}/api/saved-alerts`),
+    ]);
+
+    const errors = [];
+
+    if (results[0].status === "fulfilled") {
+      setEvents(results[0].value.events || []);
+    } else {
+      errors.push(
+        `Events: ${results[0].reason.message || "Request failed"}`
+      );
+    }
+
+    if (results[1].status === "fulfilled") {
+      setAlerts(results[1].value.alerts || []);
+    } else {
+      errors.push(
+        `Saved alerts: ${results[1].reason.message || "Request failed"}`
+      );
+    }
+
+    setError(
+      errors.length > 0
+        ? errors.join(" | ")
+        : ""
+    );
+
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
 
   useEffect(() => {
     fetchThreatData();
 
-    const interval = setInterval(fetchThreatData, 15000);
+    const interval = setInterval(() => {
+      fetchThreatData();
+    }, 15000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchThreatData]);
 
   const criticalCount = alerts.filter(
     (alert) => alert.severity?.toLowerCase() === "critical"
@@ -121,23 +168,36 @@ function ThreatMap() {
           </p>
         </div>
 
-        <button onClick={fetchThreatData}>
-          Refresh Data
+        <button
+          onClick={() => fetchThreatData(true)}
+          disabled={refreshing}
+        >
+          {refreshing ? "Refreshing..." : "Refresh Data"}
         </button>
       </div>
 
       {error && (
         <div className="panel">
-          <p className="risk-critical">{error}</p>
+          <p className="risk-critical">
+            {error}
+          </p>
+          <p>
+            Successfully loaded data remains available.
+            Check your backend connection for the failed request.
+          </p>
         </div>
       )}
 
       {loading ? (
         <div className="panel">
           Loading threat intelligence data...
+          <p>
+            Waiting for backend responses (maximum 12 seconds per request).
+          </p>
         </div>
       ) : (
         <>
+
           {/* Threat Statistics */}
 
           <div className="stats-grid">
@@ -170,7 +230,9 @@ function ThreatMap() {
 
             <div className="panel-header">
               <h3>Global Threat Activity</h3>
-              <span>Backend Connected</span>
+              <span>
+                {error ? "Partially Connected" : "Backend Connected"}
+              </span>
             </div>
 
             <div className="world-map">
@@ -182,6 +244,7 @@ function ThreatMap() {
               </div>
 
               <div className="map-message">
+
                 <div className="map-message-icon">🌐</div>
 
                 <h2>Threat Activity Monitoring</h2>
@@ -199,6 +262,7 @@ function ThreatMap() {
                 <span className="map-status">
                   ● LIVE DATA REFRESHES EVERY 15 SECONDS
                 </span>
+
               </div>
 
             </div>
@@ -373,7 +437,9 @@ function ThreatMap() {
                 <div>
                   <span>Event / Threat</span>
                   <strong>
-                    {selectedThreat.event_type || selectedThreat.threat || "Unknown"}
+                    {selectedThreat.event_type ||
+                      selectedThreat.threat ||
+                      "Unknown"}
                   </strong>
                 </div>
 
@@ -395,7 +461,9 @@ function ThreatMap() {
                   <span>Time</span>
                   <strong>
                     {formatDate(
-                      selectedThreat.detected_at || selectedThreat.timestamp
+                      selectedThreat.detected_at ||
+                      selectedThreat.timestamp ||
+                      selectedThreat.created_at
                     )}
                   </strong>
                 </div>
