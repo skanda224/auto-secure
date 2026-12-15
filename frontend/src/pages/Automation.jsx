@@ -2,13 +2,32 @@
 import { useEffect, useState } from "react";
 import API_BASE from "../api";
 
+let automationCache = {
+  data: null,
+  timestamp: 0,
+};
+
+const CACHE_DURATION = 15000;
+
 function Automation() {
-  const [automations, setAutomations] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cached = automationCache.data;
+
+  const [automations, setAutomations] = useState(cached ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
 
-  const fetchAutomations = async () => {
+  const fetchAutomations = async (force = false) => {
+    const cacheIsFresh =
+      automationCache.data &&
+      Date.now() - automationCache.timestamp < CACHE_DURATION;
+
+    if (!force && cacheIsFresh) {
+      setAutomations(automationCache.data);
+      setLoading(false);
+      return;
+    }
+
     try {
       const response = await fetch(`${API_BASE}/api/automations`);
 
@@ -17,7 +36,14 @@ function Automation() {
       }
 
       const data = await response.json();
-      setAutomations(data.automations || []);
+      const newAutomations = data.automations || [];
+
+      automationCache = {
+        data: newAutomations,
+        timestamp: Date.now(),
+      };
+
+      setAutomations(newAutomations);
       setError("");
     } catch (err) {
       setError(err.message);
@@ -28,6 +54,12 @@ function Automation() {
 
   useEffect(() => {
     fetchAutomations();
+
+    const interval = setInterval(() => {
+      fetchAutomations(true);
+    }, CACHE_DURATION);
+
+    return () => clearInterval(interval);
   }, []);
 
   const toggleAutomation = async (id, currentStatus) => {
@@ -51,7 +83,7 @@ function Automation() {
         throw new Error(data.error || "Failed to update automation");
       }
 
-      await fetchAutomations();
+      await fetchAutomations(true);
     } catch (err) {
       setError(err.message);
     } finally {

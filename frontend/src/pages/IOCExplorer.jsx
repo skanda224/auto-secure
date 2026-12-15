@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 import API_BASE from "../api";
 
+let iocCache = { data: null, timestamp: 0 };
+let otxHistoryCache = { data: null, timestamp: 0 };
+
+const CACHE_DURATION = 15000;
+
 function IOCExplorer() {
   const [ioc, setIoc] = useState("");
   const [type, setType] = useState("IP Address");
@@ -9,25 +14,33 @@ function IOCExplorer() {
   const [result, setResult] = useState(null);
   const [otxResult, setOtxResult] = useState(null);
 
-  const [iocs, setIocs] = useState([]);
-  const [otxHistory, setOtxHistory] = useState([]);
+  const [iocs, setIocs] = useState(iocCache.data ?? []);
+  const [otxHistory, setOtxHistory] = useState(
+    otxHistoryCache.data ?? []
+  );
 
   const [loading, setLoading] = useState(false);
   const [otxLoading, setOtxLoading] = useState(false);
-  const [fetching, setFetching] = useState(true);
-  const [historyLoading, setHistoryLoading] = useState(true);
+  const [fetching, setFetching] = useState(!iocCache.data);
+  const [historyLoading, setHistoryLoading] = useState(
+    !otxHistoryCache.data
+  );
 
   const [error, setError] = useState("");
   const [otxError, setOtxError] = useState("");
 
-  // ==========================================
-  // FETCH SAVED IOC RECORDS
-  // ==========================================
+  const fetchIOCs = async (force = false) => {
+    const fresh =
+      iocCache.data &&
+      Date.now() - iocCache.timestamp < CACHE_DURATION;
 
-  const fetchIOCs = async () => {
+    if (!force && fresh) {
+      setIocs(iocCache.data);
+      setFetching(false);
+      return;
+    }
+
     try {
-      setFetching(true);
-
       const response = await fetch(`${API_BASE}/api/iocs`);
 
       if (!response.ok) {
@@ -35,7 +48,14 @@ function IOCExplorer() {
       }
 
       const data = await response.json();
-      setIocs(data.iocs || []);
+      const newIOCs = data.iocs || [];
+
+      iocCache = {
+        data: newIOCs,
+        timestamp: Date.now(),
+      };
+
+      setIocs(newIOCs);
       setError("");
     } catch (err) {
       setError(err.message || "Failed to connect to backend");
@@ -44,14 +64,18 @@ function IOCExplorer() {
     }
   };
 
-  // ==========================================
-  // FETCH OTX LOOKUP HISTORY
-  // ==========================================
+  const fetchOTXHistory = async (force = false) => {
+    const fresh =
+      otxHistoryCache.data &&
+      Date.now() - otxHistoryCache.timestamp < CACHE_DURATION;
 
-  const fetchOTXHistory = async () => {
+    if (!force && fresh) {
+      setOtxHistory(otxHistoryCache.data);
+      setHistoryLoading(false);
+      return;
+    }
+
     try {
-      setHistoryLoading(true);
-
       const response = await fetch(`${API_BASE}/api/otx/history`);
 
       if (!response.ok) {
@@ -59,7 +83,15 @@ function IOCExplorer() {
       }
 
       const data = await response.json();
-      setOtxHistory(data.history || []);
+      const newHistory = data.history || [];
+
+      otxHistoryCache = {
+        data: newHistory,
+        timestamp: Date.now(),
+      };
+
+      setOtxHistory(newHistory);
+      setOtxError("");
     } catch (err) {
       setOtxError(err.message || "Unable to load OTX history");
     } finally {
@@ -70,11 +102,14 @@ function IOCExplorer() {
   useEffect(() => {
     fetchIOCs();
     fetchOTXHistory();
-  }, []);
 
-  // ==========================================
-  // REGISTER IOC IN DATABASE
-  // ==========================================
+    const interval = setInterval(() => {
+      fetchIOCs(true);
+      fetchOTXHistory(true);
+    }, CACHE_DURATION);
+
+    return () => clearInterval(interval);
+  }, []);
 
   const analyzeIOC = async () => {
     if (!ioc.trim()) {
@@ -105,18 +140,13 @@ function IOCExplorer() {
       }
 
       setResult(data.ioc);
-      await fetchIOCs();
-
+      await fetchIOCs(true);
     } catch (err) {
       setError(err.message || "Something went wrong");
     } finally {
       setLoading(false);
     }
   };
-
-  // ==========================================
-  // ALIENVAULT OTX THREAT INTELLIGENCE LOOKUP
-  // ==========================================
 
   const lookupOTX = async () => {
     if (!ioc.trim()) {
@@ -147,20 +177,13 @@ function IOCExplorer() {
       }
 
       setOtxResult(data.result);
-
-      // Refresh saved lookup history
-      await fetchOTXHistory();
-
+      await fetchOTXHistory(true);
     } catch (err) {
       setOtxError(err.message || "Unable to connect to OTX");
     } finally {
       setOtxLoading(false);
     }
   };
-
-  // ==========================================
-  // FORMAT DATE
-  // ==========================================
 
   const formatDate = (date) => {
     if (!date) return "Unknown";
@@ -173,10 +196,6 @@ function IOCExplorer() {
 
     return parsedDate.toLocaleString();
   };
-
-  // ==========================================
-  // FORMAT OTX VALIDATION DETAILS
-  // ==========================================
 
   const getValidationMessages = () => {
     const validation = otxResult?.details?.validation;
@@ -201,10 +220,6 @@ function IOCExplorer() {
     return [String(validation)];
   };
 
-  // ==========================================
-  // USER INTERFACE
-  // ==========================================
-
   return (
     <div className="page ioc-page">
 
@@ -218,10 +233,7 @@ function IOCExplorer() {
         </div>
       </div>
 
-      {/* IOC SEARCH SECTION */}
-
       <div className="panel ioc-search-panel">
-
         <h3>Analyze Indicator</h3>
 
         <p className="panel-description">
@@ -229,7 +241,6 @@ function IOCExplorer() {
         </p>
 
         <div className="ioc-search">
-
           <select
             value={type}
             onChange={(e) => {
@@ -276,7 +287,6 @@ function IOCExplorer() {
           >
             {otxLoading ? "Checking OTX..." : "Check OTX"}
           </button>
-
         </div>
 
         {error && (
@@ -290,24 +300,18 @@ function IOCExplorer() {
             OTX Error: {otxError}
           </p>
         )}
-
       </div>
-
-      {/* IOC REGISTRATION RESULT */}
 
       {result && (
         <div className="panel ioc-result">
-
           <div className="panel-header">
             <h3>IOC Registration Result</h3>
-
             <span className="result-badge">
               {result.status || "Registered"}
             </span>
           </div>
 
           <div className="ioc-details">
-
             <div className="ioc-detail">
               <span>Indicator</span>
               <strong>{result.value}</strong>
@@ -327,7 +331,6 @@ function IOCExplorer() {
               <span>Confidence</span>
               <strong>{result.confidence ?? "Not available"}</strong>
             </div>
-
           </div>
 
           <div className="analysis-message">
@@ -341,25 +344,19 @@ function IOCExplorer() {
               </p>
             </div>
           </div>
-
         </div>
       )}
 
-      {/* ALIENVAULT OTX RESULT */}
-
       {otxResult && (
         <div className="panel ioc-result">
-
           <div className="panel-header">
             <h3>AlienVault OTX Intelligence</h3>
-
             <span className="result-badge">
               {otxResult.threat_status}
             </span>
           </div>
 
           <div className="ioc-details">
-
             <div className="ioc-detail">
               <span>Indicator</span>
               <strong>{otxResult.indicator}</strong>
@@ -389,7 +386,6 @@ function IOCExplorer() {
               <span>ASN</span>
               <strong>{otxResult.asn || "Not available"}</strong>
             </div>
-
           </div>
 
           {getValidationMessages().length > 0 && (
@@ -397,7 +393,6 @@ function IOCExplorer() {
               <span>ℹ️</span>
               <div>
                 <strong>OTX Validation Information</strong>
-
                 {getValidationMessages().map((message, index) => (
                   <p key={index}>{message}</p>
                 ))}
@@ -418,21 +413,16 @@ function IOCExplorer() {
               </p>
             </div>
           </div>
-
         </div>
       )}
 
-      {/* RECENT IOC RECORDS */}
-
       <div className="panel recent-iocs">
-
         <div className="panel-header">
           <h3>Recent Indicators</h3>
           <span>{iocs.length} saved indicators</span>
         </div>
 
         <div className="ioc-table">
-
           <div className="ioc-row ioc-table-header">
             <span>Indicator</span>
             <span>Type</span>
@@ -458,22 +448,16 @@ function IOCExplorer() {
               </div>
             ))
           )}
-
         </div>
-
       </div>
 
-      {/* OTX LOOKUP HISTORY */}
-
       <div className="panel recent-iocs">
-
         <div className="panel-header">
           <h3>OTX Lookup History</h3>
           <span>{otxHistory.length} saved lookups</span>
         </div>
 
         <div className="ioc-table">
-
           <div className="ioc-row ioc-table-header">
             <span>Indicator</span>
             <span>Type</span>
@@ -500,9 +484,7 @@ function IOCExplorer() {
               </div>
             ))
           )}
-
         </div>
-
       </div>
 
     </div>

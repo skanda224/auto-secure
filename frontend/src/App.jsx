@@ -1,13 +1,15 @@
+
 import "./App.css";
 import { BrowserRouter, Routes, Route, NavLink } from "react-router-dom";
 
 import Dashboard from "./pages/Dashboard";
+import Alerts from "./pages/Alerts";
+import Analytics from "./pages/Analytics";
+import Automation from "./pages/Automation";
 import IOCExplorer from "./pages/IOCExplorer";
 import ThreatMap from "./pages/ThreatMap";
-import Analytics from "./pages/Analytics";
-import Alerts from "./pages/Alerts";
-import Automation from "./pages/Automation";
 import PhishingAnalyzer from "./pages/PhishingAnalyzer";
+import Investigations from "./pages/Investigations";
 
 function App() {
   return (
@@ -28,24 +30,28 @@ function App() {
               🏠 <span>Dashboard</span>
             </NavLink>
 
-            <NavLink to="/ioc">
-              🔎 <span>IOC Explorer</span>
+            <NavLink to="/alerts">
+              🚨 <span>Alerts</span>
             </NavLink>
 
-            <NavLink to="/map">
-              🌐 <span>Threat Map</span>
+            <NavLink to="/investigations">
+              🔬 <span>Investigations</span>
             </NavLink>
 
             <NavLink to="/analytics">
               📊 <span>Analytics</span>
             </NavLink>
 
-            <NavLink to="/alerts">
-              🚨 <span>Alerts</span>
-            </NavLink>
-
             <NavLink to="/automation">
               ⚙️ <span>Automation</span>
+            </NavLink>
+
+            <NavLink to="/ioc">
+              🔎 <span>IOC Explorer</span>
+            </NavLink>
+
+            <NavLink to="/map">
+              🌍 <span>Threat Map</span>
             </NavLink>
 
             <NavLink to="/phishing">
@@ -77,26 +83,31 @@ function App() {
           </header>
 
           <section className="page-content">
-            <Routes>
 
+            <Routes>
               <Route path="/" element={<Dashboard />} />
+
+              <Route path="/alerts" element={<Alerts />} />
+
+              <Route
+                path="/investigations"
+                element={<Investigations />}
+              />
+
+              <Route path="/analytics" element={<Analytics />} />
+
+              <Route path="/automation" element={<Automation />} />
 
               <Route path="/ioc" element={<IOCExplorer />} />
 
               <Route path="/map" element={<ThreatMap />} />
 
-              <Route path="/analytics" element={<Analytics />} />
-
-              <Route path="/alerts" element={<Alerts />} />
-
-              <Route path="/automation" element={<Automation />} />
-
               <Route
                 path="/phishing"
                 element={<PhishingAnalyzer />}
               />
-
             </Routes>
+
           </section>
 
         </main>

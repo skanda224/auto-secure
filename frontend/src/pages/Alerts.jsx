@@ -2,16 +2,26 @@
 import { useEffect, useState } from "react";
 import API_BASE from "../api";
 
+// Alerts cache survives route navigation.
+let alertsCache = {
+  data: null,
+  timestamp: 0,
+};
+
 function Alerts() {
-  const [alerts, setAlerts] = useState([]);
+  const cached = alertsCache.data;
+
+  const [alerts, setAlerts] = useState(cached ?? []);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("All");
   const [detectionFilter, setDetectionFilter] = useState("All");
   const [selectedAlert, setSelectedAlert] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const CACHE_DURATION = 15000;
+
     const fetchAlerts = async () => {
       try {
         const response = await fetch(`${API_BASE}/api/saved-alerts`);
@@ -21,7 +31,14 @@ function Alerts() {
         }
 
         const data = await response.json();
-        setAlerts(data.alerts ?? []);
+        const newAlerts = data.alerts ?? [];
+
+        alertsCache = {
+          data: newAlerts,
+          timestamp: Date.now(),
+        };
+
+        setAlerts(newAlerts);
         setError("");
       } catch (err) {
         setError(err.message || "Backend connection failed");
@@ -30,9 +47,15 @@ function Alerts() {
       }
     };
 
-    fetchAlerts();
+    const cacheIsFresh =
+      alertsCache.data !== null &&
+      Date.now() - alertsCache.timestamp < CACHE_DURATION;
 
-    const interval = setInterval(fetchAlerts, 15000);
+    if (!cacheIsFresh) {
+      fetchAlerts();
+    }
+
+    const interval = setInterval(fetchAlerts, CACHE_DURATION);
 
     return () => clearInterval(interval);
   }, []);

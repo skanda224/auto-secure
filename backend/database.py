@@ -296,11 +296,7 @@ def save_alert(alert):
             json_value(predictions) if predictions else None
         )
 
-        if using_postgres():
-            execute(connection, query, params)
-        else:
-            execute(connection, query, params)
-
+        execute(connection, query, params)
         connection.commit()
     finally:
         connection.close()
@@ -462,6 +458,34 @@ def fetch_investigations():
             SELECT * FROM investigations ORDER BY id DESC
         """).fetchall()
         return [dict(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def update_investigation_status(investigation_id, status):
+    """
+    Update the status of an existing investigation.
+
+    Allowed statuses:
+    Open, In Progress, Closed
+    """
+    allowed_statuses = ["Open", "In Progress", "Closed"]
+
+    if status not in allowed_statuses:
+        raise ValueError(
+            "Status must be Open, In Progress, or Closed"
+        )
+
+    connection = get_connection()
+    try:
+        cursor = execute(connection, """
+            UPDATE investigations
+            SET status = ?
+            WHERE id = ?
+        """, (status, investigation_id))
+
+        connection.commit()
+        return cursor.rowcount > 0
     finally:
         connection.close()
 

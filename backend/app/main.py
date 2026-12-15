@@ -1,3 +1,4 @@
+
 from flask_cors import CORS
 from flask import Flask, jsonify, request
 
@@ -16,6 +17,7 @@ from database import (
     record_automation_execution,
     create_investigation,
     fetch_investigations,
+    update_investigation_status,
     save_ioc,
     fetch_iocs,
     save_otx_lookup,
@@ -32,6 +34,7 @@ app = Flask(__name__)
 
 # Initialize database for local and cloud deployment
 init_db()
+
 # Allow frontend to communicate with backend
 CORS(app, resources={
     r"/api/*": {
@@ -49,7 +52,6 @@ CORS(app, resources={
 # ==========================================
 
 def get_enabled_automation(name):
-
     workflows = fetch_automations()
 
     for workflow in workflows:
@@ -62,13 +64,21 @@ def get_enabled_automation(name):
     return None
 
 
+def execute_automation(workflow_name):
+    workflow = get_enabled_automation(workflow_name)
+
+    if not workflow:
+        return False
+
+    return record_automation_execution(workflow["id"])
+
+
 # ==========================================
 # 1. HOME ROUTE
 # ==========================================
 
 @app.route("/", methods=["GET"])
 def home():
-
     return jsonify({
         "message": "Auto-Secure backend is running!",
         "health": {
@@ -95,33 +105,17 @@ def home():
 
 @app.route("/health", methods=["GET"])
 def health():
-
     return jsonify({
         "status": "healthy"
     })
 
 
 # ==========================================
-# 3. AUTOMATION HELPER
-# ==========================================
-
-def execute_automation(workflow_name):
-
-    workflow = get_enabled_automation(workflow_name)
-
-    if not workflow:
-        return False
-
-    return record_automation_execution(workflow["id"])
-
-
-# ==========================================
-# 4. CREATE SECURITY EVENTS
+# 3. CREATE SECURITY EVENTS
 # ==========================================
 
 @app.route("/api/events", methods=["POST"])
 def create_event():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -136,7 +130,6 @@ def create_event():
     ]
 
     for field in required_fields:
-
         if not isinstance(data.get(field), str) or not data[field].strip():
             return jsonify({
                 "error": f"Missing or invalid field: {field}"
@@ -152,19 +145,16 @@ def create_event():
     investigation = None
 
     if alert:
-
         alert["detection_method"] = "Rule-based"
         save_alert(alert)
 
         # Threat Notification
         if alert.get("severity") in ["high", "critical"]:
-
             workflow = get_enabled_automation(
                 "Threat Notification"
             )
 
             if workflow:
-
                 executed = record_automation_execution(
                     workflow["id"]
                 )
@@ -176,15 +166,12 @@ def create_event():
 
         # Critical Alert Response
         if alert.get("severity") == "critical":
-
             workflow = get_enabled_automation(
                 "Critical Alert Response"
             )
 
             if workflow:
-
                 try:
-
                     investigation = create_investigation(alert)
 
                     executed = record_automation_execution(
@@ -198,7 +185,6 @@ def create_event():
                     })
 
                 except Exception:
-
                     app.logger.exception(
                         "Critical Alert investigation creation failed"
                     )
@@ -218,12 +204,11 @@ def create_event():
 
 
 # ==========================================
-# 5. RETRIEVE SECURITY EVENTS
+# 4. RETRIEVE SECURITY EVENTS
 # ==========================================
 
 @app.route("/api/events", methods=["GET"])
 def get_events():
-
     events = fetch_events()
 
     return jsonify({
@@ -233,17 +218,15 @@ def get_events():
 
 
 # ==========================================
-# 6. RULE-BASED ALERTS
+# 5. RULE-BASED ALERTS
 # ==========================================
 
 @app.route("/api/alerts", methods=["GET"])
 def get_rule_alerts():
-
     events = fetch_events()
     alerts = []
 
     for event in events:
-
         alert = detect_threat(event)
 
         if alert:
@@ -256,12 +239,11 @@ def get_rule_alerts():
 
 
 # ==========================================
-# 7. MACHINE LEARNING PREDICTION
+# 6. MACHINE LEARNING PREDICTION
 # ==========================================
 
 @app.route("/api/ml/predict", methods=["POST"])
 def ml_predict():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -275,7 +257,6 @@ def ml_predict():
         }), 400
 
     try:
-
         results = predict_all(flow)
 
         return jsonify({
@@ -284,17 +265,15 @@ def ml_predict():
         }), 200
 
     except ValueError as error:
-
         return jsonify({"error": str(error)}), 400
 
 
 # ==========================================
-# 8. HYBRID DETECTION
+# 7. HYBRID DETECTION
 # ==========================================
 
 @app.route("/api/hybrid/detect", methods=["POST"])
 def hybrid_detect():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -320,7 +299,6 @@ def hybrid_detect():
     ]
 
     for field in required_fields:
-
         if not isinstance(event.get(field), str) or not event[field].strip():
             return jsonify({
                 "error": f"Missing or invalid event field: {field}"
@@ -330,7 +308,6 @@ def hybrid_detect():
         return jsonify({"error": "Invalid severity"}), 400
 
     try:
-
         alert = detect_hybrid(event, flow)
 
         if alert and alert.get("threat") != "Benign Network Activity":
@@ -342,17 +319,15 @@ def hybrid_detect():
         }), 200
 
     except ValueError as error:
-
         return jsonify({"error": str(error)}), 400
 
 
 # ==========================================
-# 9. RETRIEVE SAVED THREAT ALERTS
+# 8. RETRIEVE SAVED THREAT ALERTS
 # ==========================================
 
 @app.route("/api/saved-alerts", methods=["GET"])
 def get_saved_alerts():
-
     alerts = fetch_alerts()
 
     return jsonify({
@@ -362,12 +337,12 @@ def get_saved_alerts():
 
 
 # ==========================================
-# 10. RETRIEVE INVESTIGATIONS
+# 9. INVESTIGATION MANAGEMENT
 # ==========================================
 
+# Retrieve investigations
 @app.route("/api/investigations", methods=["GET"])
 def get_investigations():
-
     investigations = fetch_investigations()
 
     return jsonify({
@@ -376,13 +351,141 @@ def get_investigations():
     }), 200
 
 
+# Manually create an investigation
+@app.route("/api/investigations", methods=["POST"])
+def add_investigation():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request"}), 400
+
+    threat = data.get("threat")
+    severity = data.get("severity")
+
+    if not isinstance(threat, str) or not threat.strip():
+        return jsonify({"error": "Threat is required"}), 400
+
+    if (
+        not isinstance(severity, str)
+        or severity.lower() not in ["low", "medium", "high", "critical"]
+    ):
+        return jsonify({
+            "error": "Severity must be low, medium, high, or critical"
+        }), 400
+
+    source_ip = data.get("source_ip")
+
+    if source_ip is not None:
+        if not isinstance(source_ip, str):
+            return jsonify({"error": "Invalid source IP"}), 400
+
+        try:
+            ipaddress.ip_address(source_ip)
+        except ValueError:
+            return jsonify({"error": "Invalid source IP"}), 400
+
+    alert = {
+        "threat": threat.strip(),
+        "severity": severity.lower(),
+        "source_ip": source_ip,
+        "reason": data.get(
+            "reason",
+            "Manually created investigation"
+        ),
+        "detection_method": data.get(
+            "detection_method",
+            "Manual"
+        )
+    }
+
+    try:
+        created = create_investigation(alert)
+
+        investigations = fetch_investigations()
+
+        record = next(
+            (
+                item for item in investigations
+                if item["id"] == created["id"]
+            ),
+            created
+        )
+
+        return jsonify({
+            "message": "Investigation created successfully",
+            "investigation": record
+        }), 201
+
+    except Exception:
+        app.logger.exception("Investigation creation failed")
+        return jsonify({
+            "error": "Could not create investigation"
+        }), 500
+
+
+# Update investigation status
+@app.route(
+    "/api/investigations/<int:investigation_id>",
+    methods=["PATCH"]
+)
+def edit_investigation_status(investigation_id):
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request"}), 400
+
+    status = data.get("status")
+
+    allowed_statuses = [
+        "Open",
+        "In Progress",
+        "Closed"
+    ]
+
+    if status not in allowed_statuses:
+        return jsonify({
+            "error": "Status must be Open, In Progress, or Closed"
+        }), 400
+
+    try:
+        updated = update_investigation_status(
+            investigation_id,
+            status
+        )
+
+        if not updated:
+            return jsonify({
+                "error": "Investigation not found"
+            }), 404
+
+        investigations = fetch_investigations()
+
+        record = next(
+            (
+                item for item in investigations
+                if item["id"] == investigation_id
+            ),
+            None
+        )
+
+        return jsonify({
+            "message": "Investigation status updated successfully",
+            "investigation": record
+        }), 200
+
+    except Exception:
+        app.logger.exception("Investigation status update failed")
+        return jsonify({
+            "error": "Could not update investigation status"
+        }), 500
+
+
 # ==========================================
-# 11. RETRIEVE AUTOMATION WORKFLOWS
+# 10. RETRIEVE AUTOMATION WORKFLOWS
 # ==========================================
 
 @app.route("/api/automations", methods=["GET"])
 def get_automations():
-
     automations = fetch_automations()
 
     return jsonify({
@@ -392,12 +495,11 @@ def get_automations():
 
 
 # ==========================================
-# 12. UPDATE AUTOMATION STATUS
+# 11. UPDATE AUTOMATION STATUS
 # ==========================================
 
 @app.route("/api/automations/<int:automation_id>", methods=["PUT"])
 def toggle_automation(automation_id):
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -425,22 +527,19 @@ def toggle_automation(automation_id):
 
 
 # ==========================================
-# 13. IOC VALIDATION
+# 12. IOC VALIDATION
 # ==========================================
 
 def validate_ioc(value, indicator_type):
 
     if indicator_type == "IP Address":
-
         try:
             ipaddress.ip_address(value)
             return True
-
         except ValueError:
             return False
 
     elif indicator_type == "Domain":
-
         domain = value.rstrip(".")
 
         if len(domain) > 253:
@@ -460,9 +559,7 @@ def validate_ioc(value, indicator_type):
         )
 
     elif indicator_type == "URL":
-
         try:
-
             parsed = urlparse(value)
 
             return (
@@ -470,12 +567,10 @@ def validate_ioc(value, indicator_type):
                 and bool(parsed.hostname)
                 and not any(char.isspace() for char in value)
             )
-
         except ValueError:
             return False
 
     elif indicator_type == "File Hash":
-
         return bool(
             re.fullmatch(
                 r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})",
@@ -487,12 +582,11 @@ def validate_ioc(value, indicator_type):
 
 
 # ==========================================
-# 14. CREATE IOC RECORD + AUTOMATION
+# 13. CREATE IOC RECORD + AUTOMATION
 # ==========================================
 
 @app.route("/api/iocs", methods=["POST"])
 def create_ioc():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -541,13 +635,10 @@ def create_ioc():
     }
 
     if created:
-
         workflow = get_enabled_automation("IOC Enrichment")
 
         if workflow:
-
             try:
-
                 result = lookup_otx(value, indicator_type)
 
                 history_record = save_otx_lookup(result)
@@ -566,7 +657,6 @@ def create_ioc():
                 }
 
             except (ValueError, RuntimeError) as error:
-
                 automation_result = {
                     "triggered": True,
                     "status": "Failed",
@@ -574,7 +664,6 @@ def create_ioc():
                 }
 
             except Exception:
-
                 app.logger.exception("IOC enrichment failed")
 
                 automation_result = {
@@ -599,12 +688,11 @@ def create_ioc():
 
 
 # ==========================================
-# 15. RETRIEVE IOC RECORDS
+# 14. RETRIEVE IOC RECORDS
 # ==========================================
 
 @app.route("/api/iocs", methods=["GET"])
 def get_iocs():
-
     iocs = fetch_iocs()
 
     return jsonify({
@@ -614,12 +702,11 @@ def get_iocs():
 
 
 # ==========================================
-# 16. ALIENVAULT OTX THREAT INTELLIGENCE
+# 15. ALIENVAULT OTX THREAT INTELLIGENCE
 # ==========================================
 
 @app.route("/api/otx/lookup", methods=["POST"])
 def otx_lookup():
-
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
@@ -651,7 +738,6 @@ def otx_lookup():
         }), 400
 
     try:
-
         result = lookup_otx(value, indicator_type)
 
         history_record = save_otx_lookup(result)
@@ -664,23 +750,19 @@ def otx_lookup():
         }), 200
 
     except ValueError as error:
-
         return jsonify({"error": str(error)}), 400
 
     except RuntimeError as error:
-
         return jsonify({"error": str(error)}), 502
 
 
 # ==========================================
-# 17. RETRIEVE OTX INVESTIGATION HISTORY
+# 16. RETRIEVE OTX INVESTIGATION HISTORY
 # ==========================================
 
 @app.route("/api/otx/history", methods=["GET"])
 def get_otx_history():
-
     try:
-
         limit = request.args.get("limit", default=100, type=int)
 
         if limit < 1 or limit > 500:
@@ -696,20 +778,16 @@ def get_otx_history():
         }), 200
 
     except (ValueError, TypeError):
-
         return jsonify({
             "error": "Invalid history limit"
         }), 400
 
 
 # ==========================================
-# 18. START BACKEND
+# 17. START BACKEND
 # ==========================================
 
 if __name__ == "__main__":
-
-    init_db()
-
     print("================================")
     print("AUTO-SECURE BACKEND STARTED")
     print("================================")

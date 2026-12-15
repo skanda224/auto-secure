@@ -17,45 +17,65 @@ function PhishingAnalyzer() {
 
     const keywordGroups = [
       {
-        words: ["password", "login", "verify account", "credentials"],
-        label: "Credential-related language",
+        keywords: [
+          "password",
+          "login",
+          "verify your account",
+          "credentials",
+          "bank details",
+          "credit card",
+          "otp",
+          "one time password",
+        ],
         points: 20,
+        message: "Requests sensitive information or login credentials",
       },
       {
-        words: ["urgent", "immediately", "act now", "limited time"],
-        label: "Urgent or pressure-based language",
+        keywords: [
+          "urgent",
+          "immediately",
+          "act now",
+          "within 24 hours",
+          "limited time",
+          "final warning",
+        ],
         points: 15,
+        message: "Uses urgency or pressure tactics",
       },
       {
-        words: ["account suspended", "account blocked", "account locked"],
-        label: "Account suspension warning",
+        keywords: [
+          "account suspended",
+          "account blocked",
+          "account locked",
+          "unusual activity",
+          "security alert",
+        ],
         points: 20,
+        message: "Contains suspicious account security warnings",
       },
       {
-        words: ["click here", "update your account", "confirm identity"],
-        label: "Suspicious call to action",
+        keywords: [
+          "click here",
+          "open attachment",
+          "claim now",
+          "update now",
+          "confirm now",
+          "download now",
+        ],
         points: 15,
+        message: "Contains suspicious calls to action",
       },
     ];
 
     keywordGroups.forEach((group) => {
-      if (group.words.some((word) => text.includes(word))) {
-        indicators.push(group.label);
+      if (group.keywords.some((keyword) => text.includes(keyword))) {
         score += group.points;
+        indicators.push(group.message);
       }
     });
 
-    const urlRegex = /https?:\/\/[^\s<>"']+/gi;
+    const urlRegex = /https?:\/\/[^\s]+/gi;
     const urls = input.match(urlRegex) || [];
-
-    const shorteners = [
-      "bit.ly",
-      "tinyurl.com",
-      "t.co",
-      "is.gd",
-      "cutt.ly",
-      "rb.gy",
-    ];
 
     urls.forEach((rawUrl) => {
       try {
@@ -63,52 +83,68 @@ function PhishingAnalyzer() {
         const hostname = url.hostname.toLowerCase();
 
         if (url.protocol === "http:") {
-          indicators.push("Unencrypted HTTP URL");
           score += 15;
+          indicators.push("Website uses insecure HTTP");
         }
 
         if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
-          indicators.push("URL uses an IP address instead of a domain");
           score += 25;
+          indicators.push("URL uses an IP address instead of a domain");
         }
 
-        if (hostname.startsWith("xn--") || hostname.includes(".xn--")) {
-          indicators.push("Internationalized domain name detected");
+        if (hostname.includes("xn--")) {
           score += 20;
+          indicators.push("URL contains potentially deceptive punycode");
         }
 
-        if (shorteners.includes(hostname)) {
-          indicators.push("URL shortening service detected");
+        const shorteners = [
+          "bit.ly",
+          "tinyurl.com",
+          "t.co",
+          "goo.gl",
+          "is.gd",
+          "cutt.ly",
+          "ow.ly",
+        ];
+
+        if (shorteners.some((domain) => hostname === domain || hostname.endsWith("." + domain))) {
           score += 15;
+          indicators.push("URL uses a shortened link");
         }
 
         if (url.username || url.password) {
-          indicators.push("URL contains embedded credentials");
           score += 25;
+          indicators.push("URL contains embedded login credentials");
         }
 
         if (hostname.split(".").length > 4) {
-          indicators.push("Unusually long subdomain structure");
           score += 10;
+          indicators.push("URL contains an unusually long subdomain");
         }
       } catch {
-        indicators.push("Malformed URL detected");
         score += 10;
+        indicators.push("URL appears malformed or invalid");
       }
     });
 
     score = Math.min(score, 100);
 
-    const risk =
-      score >= 50 ? "High" :
-      score >= 25 ? "Medium" :
-      "Low";
+    let risk = "Low";
+
+    if (score >= 50) {
+      risk = "High";
+    } else if (score >= 25) {
+      risk = "Medium";
+    }
+
+    if (indicators.length === 0) {
+      indicators.push("No obvious phishing indicators detected");
+    }
 
     setResult({
       score,
       risk,
-      indicators: [...new Set(indicators)],
-      urlsFound: urls.length,
+      indicators,
     });
   };
 
@@ -117,138 +153,144 @@ function PhishingAnalyzer() {
     setResult(null);
   };
 
+  const getRiskClass = () => {
+    if (!result) return "";
+
+    if (result.risk === "High") return "result-badge phishing-danger";
+    if (result.risk === "Medium") return "result-badge phishing-warning";
+
+    return "result-badge phishing-safe";
+  };
+
   return (
-    <div className="page phishing-page">
+    <div className="page-container">
       <div className="page-header">
         <div>
           <h1>Phishing Analyzer</h1>
           <p>
-            Analyze suspicious URLs and messages for phishing indicators.
+            Analyze suspicious messages and URLs using rule-based threat
+            detection.
           </p>
         </div>
       </div>
 
-      <div className="panel phishing-input-panel">
-        <div className="panel-header">
-          <h3>Analyze Suspicious Content</h3>
-          <span>Rule-based analysis</span>
-        </div>
+      <div className="content-card">
+        <h2>Analyze Suspicious Content</h2>
+
+        <p>
+          Paste an email, message, or suspicious URL below to identify
+          potential phishing indicators.
+        </p>
 
         <textarea
+          className="analyzer-input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Paste a suspicious URL or email message here..."
+          placeholder="Paste suspicious email, message, or URL here..."
+          rows={8}
         />
 
-        <div className="phishing-actions">
-          <span>{input.length} characters</span>
-
-          <button onClick={analyzePhishing}>
+        <div className="analyzer-actions">
+          <button
+            className="primary-button"
+            onClick={analyzePhishing}
+            disabled={!input.trim()}
+          >
             🔍 Analyze
           </button>
 
-          <button onClick={resetAnalyzer}>
+          <button
+            className="secondary-button"
+            onClick={resetAnalyzer}
+          >
             Reset
           </button>
         </div>
       </div>
 
       {result && (
-        <div className="panel phishing-result-panel">
-          <div className="panel-header">
-            <h3>Analysis Result</h3>
+        <div className="content-card">
+          <h2>Analysis Results</h2>
 
-            <span
-              className={
+          <div className="result-summary">
+            <div>
+              <p>Risk Score</p>
+              <h2>{result.score}/100</h2>
+            </div>
+
+            <div>
+              <p>Risk Level</p>
+              <span className={getRiskClass()}>
+                {result.risk} Risk
+              </span>
+            </div>
+          </div>
+
+          <div className="risk-progress">
+            <div
+              className={`risk-progress-fill ${
                 result.risk === "High"
-                  ? "result-badge phishing-danger"
-                  : "result-badge phishing-safe"
-              }
-            >
-              {result.risk} Risk
-            </span>
+                  ? "phishing-danger"
+                  : result.risk === "Medium"
+                  ? "phishing-warning"
+                  : "phishing-safe"
+              }`}
+              style={{ width: `${result.score}%` }}
+            />
           </div>
 
-          <div className="phishing-result-grid">
-            <div className="phishing-result-card">
-              <span>Risk Score</span>
-              <strong>{result.score}/100</strong>
-            </div>
+          <h3>Detected Indicators</h3>
 
-            <div className="phishing-result-card">
-              <span>Indicators Found</span>
-              <strong>{result.indicators.length}</strong>
-            </div>
+          <ul className="indicator-list">
+            {result.indicators.map((indicator, index) => (
+              <li key={index}>
+                {result.score > 0 ? "⚠️" : "✓"} {indicator}
+              </li>
+            ))}
+          </ul>
 
-            <div className="phishing-result-card">
-              <span>URLs Found</span>
-              <strong>{result.urlsFound}</strong>
-            </div>
-          </div>
-
-          <div className="detected-indicators">
-            <h4>Detected Indicators</h4>
-
-            {result.indicators.length > 0 ? (
-              <div className="indicator-tags">
-                {result.indicators.map((indicator) => (
-                  <span key={indicator}>
-                    ⚠️ {indicator}
-                  </span>
-                ))}
-              </div>
-            ) : (
+          <div className="analysis-conclusion">
+            {result.risk === "High" && (
               <p>
-                No configured phishing indicators were detected.
-                This does not guarantee that the content is safe.
+                <strong>Warning:</strong> This content contains multiple
+                suspicious indicators. Avoid clicking links or sharing
+                sensitive information.
+              </p>
+            )}
+
+            {result.risk === "Medium" && (
+              <p>
+                <strong>Caution:</strong> Some suspicious indicators were
+                detected. Verify the sender and website before interacting.
+              </p>
+            )}
+
+            {result.risk === "Low" && (
+              <p>
+                <strong>Low Risk:</strong> No obvious phishing indicators
+                were detected. This does not guarantee that the content is
+                safe.
               </p>
             )}
           </div>
-
-          <p>
-            Risk score is based on configured rules, not a trained
-            machine-learning probability.
-          </p>
         </div>
       )}
 
-      <div className="panel phishing-method-panel">
-        <div className="panel-header">
-          <h3>Detection Pipeline</h3>
-          <span>Rule-based prototype</span>
+      <div className="content-card">
+        <h3>How the Analyzer Works</h3>
+
+        <div className="analysis-steps">
+          <p>1. Enter suspicious email content, messages, or URLs.</p>
+          <p>2. The analyzer checks for suspicious keywords and URL patterns.</p>
+          <p>3. Risk points are assigned to detected indicators.</p>
+          <p>4. A final risk score and classification are displayed.</p>
         </div>
 
-        <div className="phishing-pipeline">
-          <div>
-            <span>1</span>
-            <strong>Input</strong>
-            <small>URL / Email</small>
-          </div>
-
-          <div className="pipeline-arrow">→</div>
-
-          <div>
-            <span>2</span>
-            <strong>Feature Analysis</strong>
-            <small>URL and text patterns</small>
-          </div>
-
-          <div className="pipeline-arrow">→</div>
-
-          <div>
-            <span>3</span>
-            <strong>Risk Scoring</strong>
-            <small>Rule-based score</small>
-          </div>
-
-          <div className="pipeline-arrow">→</div>
-
-          <div>
-            <span>4</span>
-            <strong>Decision</strong>
-            <small>Low / Medium / High</small>
-          </div>
-        </div>
+        <p className="analyzer-note">
+          Note: This is a rule-based analyzer, not a trained machine
+          learning model. A low score does not guarantee that a message
+          or URL is safe.
+        </p>
       </div>
     </div>
   );

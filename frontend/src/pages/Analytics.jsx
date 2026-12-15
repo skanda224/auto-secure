@@ -2,13 +2,25 @@
 import { useEffect, useState } from "react";
 import API_BASE from "../api";
 
+// Analytics cache survives route navigation.
+let analyticsCache = {
+  data: null,
+  timestamp: 0,
+};
+
 function Analytics() {
-  const [totalEvents, setTotalEvents] = useState(0);
-  const [alerts, setAlerts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cached = analyticsCache.data;
+
+  const [totalEvents, setTotalEvents] = useState(
+    cached?.totalEvents ?? 0
+  );
+  const [alerts, setAlerts] = useState(cached?.alerts ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const CACHE_DURATION = 15000;
+
     const fetchAnalytics = async () => {
       try {
         const [eventsResponse, alertsResponse] = await Promise.all([
@@ -23,8 +35,18 @@ function Analytics() {
         const eventsData = await eventsResponse.json();
         const alertsData = await alertsResponse.json();
 
-        setTotalEvents(eventsData.total_events ?? 0);
-        setAlerts(alertsData.alerts ?? []);
+        const newData = {
+          totalEvents: eventsData.total_events ?? 0,
+          alerts: alertsData.alerts ?? [],
+        };
+
+        analyticsCache = {
+          data: newData,
+          timestamp: Date.now(),
+        };
+
+        setTotalEvents(newData.totalEvents);
+        setAlerts(newData.alerts);
         setError("");
       } catch (err) {
         setError(err.message || "Backend connection failed");
@@ -33,8 +55,15 @@ function Analytics() {
       }
     };
 
-    fetchAnalytics();
-    const interval = setInterval(fetchAnalytics, 15000);
+    const cacheIsFresh =
+      analyticsCache.data !== null &&
+      Date.now() - analyticsCache.timestamp < CACHE_DURATION;
+
+    if (!cacheIsFresh) {
+      fetchAnalytics();
+    }
+
+    const interval = setInterval(fetchAnalytics, CACHE_DURATION);
 
     return () => clearInterval(interval);
   }, []);
@@ -205,17 +234,23 @@ function Analytics() {
         <div className="summary-grid">
           <div className="summary-item">
             <span>Critical Alert Share</span>
-            <strong>{loading ? "..." : `${getPercentage(criticalCount)}%`}</strong>
+            <strong>
+              {loading ? "..." : `${getPercentage(criticalCount)}%`}
+            </strong>
           </div>
 
           <div className="summary-item">
             <span>High Alert Share</span>
-            <strong>{loading ? "..." : `${getPercentage(highCount)}%`}</strong>
+            <strong>
+              {loading ? "..." : `${getPercentage(highCount)}%`}
+            </strong>
           </div>
 
           <div className="summary-item">
             <span>ML Alert Share</span>
-            <strong>{loading ? "..." : `${getPercentage(mlCount)}%`}</strong>
+            <strong>
+              {loading ? "..." : `${getPercentage(mlCount)}%`}
+            </strong>
           </div>
 
           <div className="summary-item">
