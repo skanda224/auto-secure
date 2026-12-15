@@ -2,18 +2,25 @@
 import { useEffect, useState } from "react";
 import API_BASE from "../api";
 
-function Dashboard() {
-  const [totalEvents, setTotalEvents] = useState(0);
-  const [events, setEvents] = useState([]);
-  const [alerts, setAlerts] = useState([]);
+// Dashboard cache survives route navigation.
+let dashboardCache = {
+  data: null,
+  timestamp: 0,
+};
 
-  const [loading, setLoading] = useState(true);
+function Dashboard() {
+  const cached = dashboardCache.data;
+
+  const [totalEvents, setTotalEvents] = useState(
+    cached?.totalEvents ?? 0
+  );
+  const [events, setEvents] = useState(cached?.events ?? []);
+  const [alerts, setAlerts] = useState(cached?.alerts ?? []);
+
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
 
-  // ==========================================
   // FETCH DASHBOARD DATA
-  // ==========================================
-
   const fetchDashboardData = async () => {
     try {
       const [eventsResponse, alertsResponse] = await Promise.all([
@@ -28,10 +35,20 @@ function Dashboard() {
       const eventsData = await eventsResponse.json();
       const alertsData = await alertsResponse.json();
 
-      setTotalEvents(eventsData.total_events ?? 0);
-      setEvents(eventsData.events ?? []);
-      setAlerts(alertsData.alerts ?? []);
+      const newData = {
+        totalEvents: eventsData.total_events ?? 0,
+        events: eventsData.events ?? [],
+        alerts: alertsData.alerts ?? [],
+      };
 
+      dashboardCache = {
+        data: newData,
+        timestamp: Date.now(),
+      };
+
+      setTotalEvents(newData.totalEvents);
+      setEvents(newData.events);
+      setAlerts(newData.alerts);
       setError("");
     } catch (err) {
       setError(err.message || "Backend connection failed");
@@ -40,22 +57,27 @@ function Dashboard() {
     }
   };
 
-  // ==========================================
-  // AUTOMATIC REFRESH
-  // ==========================================
-
+  // AUTOMATIC REFRESH AND CACHE
   useEffect(() => {
-    fetchDashboardData();
+    const CACHE_DURATION = 15000;
 
-    const interval = setInterval(fetchDashboardData, 15000);
+    const cacheIsFresh =
+      dashboardCache.data &&
+      Date.now() - dashboardCache.timestamp < CACHE_DURATION;
+
+    if (!cacheIsFresh) {
+      fetchDashboardData();
+    }
+
+    const interval = setInterval(
+      fetchDashboardData,
+      CACHE_DURATION
+    );
 
     return () => clearInterval(interval);
   }, []);
 
-  // ==========================================
   // ALERT STATISTICS
-  // ==========================================
-
   const getSeverityCount = (severity) => {
     return alerts.filter(
       (alert) =>
@@ -83,10 +105,7 @@ function Dashboard() {
       alert.detection_method?.toLowerCase().includes("hybrid")
   ).length;
 
-  // ==========================================
   // DATE FORMATTER
-  // ==========================================
-
   const formatDate = (date) => {
     if (!date) return "Unknown";
 
@@ -99,10 +118,7 @@ function Dashboard() {
     return parsedDate.toLocaleString();
   };
 
-  // ==========================================
   // THREAT DISTRIBUTION
-  // ==========================================
-
   const threatDistribution = [
     { name: "Critical", value: criticalCount },
     { name: "High", value: highCount },
@@ -110,10 +126,7 @@ function Dashboard() {
     { name: "Low", value: lowCount },
   ];
 
-  // ==========================================
   // DASHBOARD UI
-  // ==========================================
-
   return (
     <div className="dashboard">
 
@@ -132,10 +145,7 @@ function Dashboard() {
         </div>
       )}
 
-      {/* ======================================
-          STATISTICS
-      ====================================== */}
-
+      {/* STATISTICS */}
       <div className="stats-grid">
 
         <div className="stat-card">
@@ -172,10 +182,7 @@ function Dashboard() {
 
       </div>
 
-      {/* ======================================
-          THREAT OVERVIEW AND DETECTION SUMMARY
-      ====================================== */}
-
+      {/* THREAT OVERVIEW AND DETECTION SUMMARY */}
       <div className="dashboard-panels">
 
         <div className="panel">
@@ -234,10 +241,7 @@ function Dashboard() {
 
       </div>
 
-      {/* ======================================
-          RECENT SECURITY EVENTS
-      ====================================== */}
-
+      {/* RECENT SECURITY EVENTS */}
       <div className="panel recent-alerts">
 
         <div className="panel-header">
@@ -262,7 +266,6 @@ function Dashboard() {
             events.slice(0, 5).map((event) => (
               <div className="alert-row" key={event.id}>
                 <span>{event.event_type || "Unknown"}</span>
-
                 <span>{event.source_ip || "Unknown"}</span>
 
                 <span
@@ -273,9 +276,7 @@ function Dashboard() {
                   {event.severity || "Unknown"}
                 </span>
 
-                <span>
-                  {formatDate(event.timestamp)}
-                </span>
+                <span>{formatDate(event.timestamp)}</span>
               </div>
             ))
           )}
@@ -284,10 +285,7 @@ function Dashboard() {
 
       </div>
 
-      {/* ======================================
-          RECENT THREAT ALERTS
-      ====================================== */}
-
+      {/* RECENT THREAT ALERTS */}
       <div className="panel recent-alerts">
 
         <div className="panel-header">
@@ -313,7 +311,6 @@ function Dashboard() {
               <div className="alert-row" key={alert.id}>
 
                 <span>{alert.threat || "Unknown threat"}</span>
-
                 <span>{alert.source_ip || "Unknown"}</span>
 
                 <span
