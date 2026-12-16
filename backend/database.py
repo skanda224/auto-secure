@@ -15,7 +15,7 @@ DATABASE_NAME = BASE_DIR / "auto_secure.db"
 # Load project-root environment variables.
 load_dotenv(BASE_DIR.parent / ".env", override=False)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").replace("\r", "").replace("\n", "").strip()
 
 
 # ==========================================
