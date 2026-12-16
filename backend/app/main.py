@@ -150,14 +150,10 @@ def create_event():
 
         # Threat Notification
         if alert.get("severity") in ["high", "critical"]:
-            workflow = get_enabled_automation(
-                "Threat Notification"
-            )
+            workflow = get_enabled_automation("Threat Notification")
 
             if workflow:
-                executed = record_automation_execution(
-                    workflow["id"]
-                )
+                executed = record_automation_execution(workflow["id"])
 
                 automation_results.append({
                     "workflow": "Threat Notification",
@@ -166,9 +162,7 @@ def create_event():
 
         # Critical Alert Response
         if alert.get("severity") == "critical":
-            workflow = get_enabled_automation(
-                "Critical Alert Response"
-            )
+            workflow = get_enabled_automation("Critical Alert Response")
 
             if workflow:
                 try:
@@ -204,7 +198,154 @@ def create_event():
 
 
 # ==========================================
-# 4. RETRIEVE SECURITY EVENTS
+# 4. SECURITY EVENT SIMULATOR
+# ==========================================
+
+@app.route("/api/simulator/events", methods=["POST"])
+def simulate_security_event():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Invalid JSON request"
+        }), 400
+
+    event = data.get("event")
+    flow = data.get("features")
+
+    if not isinstance(event, dict):
+        return jsonify({
+            "error": "Request must contain an event object"
+        }), 400
+
+    required_fields = [
+        "timestamp",
+        "source_ip",
+        "event_type",
+        "severity",
+        "description"
+    ]
+
+    for field in required_fields:
+        if (
+            not isinstance(event.get(field), str)
+            or not event[field].strip()
+        ):
+            return jsonify({
+                "error": f"Missing or invalid event field: {field}"
+            }), 400
+
+    if event["severity"] not in [
+        "low", "medium", "high", "critical"
+    ]:
+        return jsonify({
+            "error": "Invalid severity"
+        }), 400
+
+    # Validate source IP
+    try:
+        ipaddress.ip_address(event["source_ip"])
+    except ValueError:
+        return jsonify({
+            "error": "Invalid source IP address"
+        }), 400
+
+    # Validate optional ML features
+    if flow is not None and not isinstance(flow, dict):
+        return jsonify({
+            "error": "Features must be a dictionary"
+        }), 400
+
+    try:
+        # Run detection before saving, so invalid ML features
+        # do not create an incomplete event.
+        alert = detect_hybrid(event, flow)
+
+        # Save event exactly once
+        save_event(event)
+
+        automation_results = []
+        investigation = None
+
+        # Save only non-benign alerts
+        if alert and alert.get("threat") != "Benign Network Activity":
+
+            save_alert(alert)
+
+            # Threat Notification automation
+            if alert.get("severity") in ["high", "critical"]:
+
+                workflow = get_enabled_automation(
+                    "Threat Notification"
+                )
+
+                if workflow:
+                    executed = record_automation_execution(
+                        workflow["id"]
+                    )
+
+                    automation_results.append({
+                        "workflow": "Threat Notification",
+                        "status": "Success" if executed else "Not recorded"
+                    })
+
+            # Critical Alert Response automation
+            if alert.get("severity") == "critical":
+
+                workflow = get_enabled_automation(
+                    "Critical Alert Response"
+                )
+
+                if workflow:
+                    try:
+                        investigation = create_investigation(alert)
+
+                        executed = record_automation_execution(
+                            workflow["id"]
+                        )
+
+                        automation_results.append({
+                            "workflow": "Critical Alert Response",
+                            "status": "Success" if executed else "Not recorded",
+                            "investigation": investigation
+                        })
+
+                    except Exception:
+                        app.logger.exception(
+                            "Simulator investigation creation failed"
+                        )
+
+                        automation_results.append({
+                            "workflow": "Critical Alert Response",
+                            "status": "Failed"
+                        })
+
+        return jsonify({
+            "message": "Simulator event processed successfully",
+            "event": event,
+            "alert": alert,
+            "investigation": investigation,
+            "automations": automation_results
+        }), 201
+
+    except ValueError as error:
+        return jsonify({
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        app.logger.exception(
+            "Security Event Simulator processing failed"
+        )
+
+        return jsonify({
+            "error": "Could not process simulator event"
+        }), 500
+
+
+# ==========================================
+# 5. RETRIEVE SECURITY EVENTS
 # ==========================================
 
 @app.route("/api/events", methods=["GET"])
@@ -218,7 +359,7 @@ def get_events():
 
 
 # ==========================================
-# 5. RULE-BASED ALERTS
+# 6. RULE-BASED ALERTS
 # ==========================================
 
 @app.route("/api/alerts", methods=["GET"])
@@ -239,7 +380,7 @@ def get_rule_alerts():
 
 
 # ==========================================
-# 6. MACHINE LEARNING PREDICTION
+# 7. MACHINE LEARNING PREDICTION
 # ==========================================
 
 @app.route("/api/ml/predict", methods=["POST"])
@@ -269,7 +410,7 @@ def ml_predict():
 
 
 # ==========================================
-# 7. HYBRID DETECTION
+# 8. HYBRID DETECTION
 # ==========================================
 
 @app.route("/api/hybrid/detect", methods=["POST"])
@@ -323,7 +464,7 @@ def hybrid_detect():
 
 
 # ==========================================
-# 8. RETRIEVE SAVED THREAT ALERTS
+# 9. RETRIEVE SAVED THREAT ALERTS
 # ==========================================
 
 @app.route("/api/saved-alerts", methods=["GET"])
@@ -337,10 +478,9 @@ def get_saved_alerts():
 
 
 # ==========================================
-# 9. INVESTIGATION MANAGEMENT
+# 10. INVESTIGATION MANAGEMENT
 # ==========================================
 
-# Retrieve investigations
 @app.route("/api/investigations", methods=["GET"])
 def get_investigations():
     investigations = fetch_investigations()
@@ -351,7 +491,6 @@ def get_investigations():
     }), 200
 
 
-# Manually create an investigation
 @app.route("/api/investigations", methods=["POST"])
 def add_investigation():
     data = request.get_json(silent=True)
@@ -418,12 +557,12 @@ def add_investigation():
 
     except Exception:
         app.logger.exception("Investigation creation failed")
+
         return jsonify({
             "error": "Could not create investigation"
         }), 500
 
 
-# Update investigation status
 @app.route(
     "/api/investigations/<int:investigation_id>",
     methods=["PATCH"]
@@ -475,13 +614,14 @@ def edit_investigation_status(investigation_id):
 
     except Exception:
         app.logger.exception("Investigation status update failed")
+
         return jsonify({
             "error": "Could not update investigation status"
         }), 500
 
 
 # ==========================================
-# 10. RETRIEVE AUTOMATION WORKFLOWS
+# 11. RETRIEVE AUTOMATION WORKFLOWS
 # ==========================================
 
 @app.route("/api/automations", methods=["GET"])
@@ -495,7 +635,7 @@ def get_automations():
 
 
 # ==========================================
-# 11. UPDATE AUTOMATION STATUS
+# 12. UPDATE AUTOMATION STATUS
 # ==========================================
 
 @app.route("/api/automations/<int:automation_id>", methods=["PUT"])
@@ -527,7 +667,7 @@ def toggle_automation(automation_id):
 
 
 # ==========================================
-# 12. IOC VALIDATION
+# 13. IOC VALIDATION
 # ==========================================
 
 def validate_ioc(value, indicator_type):
@@ -582,7 +722,7 @@ def validate_ioc(value, indicator_type):
 
 
 # ==========================================
-# 13. CREATE IOC RECORD + AUTOMATION
+# 14. CREATE IOC RECORD + AUTOMATION
 # ==========================================
 
 @app.route("/api/iocs", methods=["POST"])
@@ -688,7 +828,7 @@ def create_ioc():
 
 
 # ==========================================
-# 14. RETRIEVE IOC RECORDS
+# 15. RETRIEVE IOC RECORDS
 # ==========================================
 
 @app.route("/api/iocs", methods=["GET"])
@@ -702,7 +842,7 @@ def get_iocs():
 
 
 # ==========================================
-# 15. ALIENVAULT OTX THREAT INTELLIGENCE
+# 16. ALIENVAULT OTX THREAT INTELLIGENCE
 # ==========================================
 
 @app.route("/api/otx/lookup", methods=["POST"])
@@ -757,7 +897,7 @@ def otx_lookup():
 
 
 # ==========================================
-# 16. RETRIEVE OTX INVESTIGATION HISTORY
+# 17. RETRIEVE OTX INVESTIGATION HISTORY
 # ==========================================
 
 @app.route("/api/otx/history", methods=["GET"])
@@ -784,7 +924,7 @@ def get_otx_history():
 
 
 # ==========================================
-# 17. START BACKEND
+# 18. START BACKEND
 # ==========================================
 
 if __name__ == "__main__":

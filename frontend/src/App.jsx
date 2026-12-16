@@ -10,6 +10,7 @@ import IOCExplorer from "./pages/IOCExplorer";
 import ThreatMap from "./pages/ThreatMap";
 import PhishingAnalyzer from "./pages/PhishingAnalyzer";
 import Investigations from "./pages/Investigations";
+import SecurityEventSimulator from "./pages/SecurityEventSimulator";
 
 function App() {
   return (
@@ -27,11 +28,15 @@ function App() {
           <nav className="nav-menu">
 
             <NavLink to="/" end>
-              🏠 <span>Dashboard</span>
+              📊 <span>Dashboard</span>
             </NavLink>
 
             <NavLink to="/alerts">
               🚨 <span>Alerts</span>
+            </NavLink>
+
+            <NavLink to="/simulator">
+              🧪 <span>Event Simulator</span>
             </NavLink>
 
             <NavLink to="/investigations">
@@ -39,7 +44,7 @@ function App() {
             </NavLink>
 
             <NavLink to="/analytics">
-              📊 <span>Analytics</span>
+              📈 <span>Analytics</span>
             </NavLink>
 
             <NavLink to="/automation">
@@ -85,9 +90,15 @@ function App() {
           <section className="page-content">
 
             <Routes>
+
               <Route path="/" element={<Dashboard />} />
 
               <Route path="/alerts" element={<Alerts />} />
+
+              <Route
+                path="/simulator"
+                element={<SecurityEventSimulator />}
+              />
 
               <Route
                 path="/investigations"
@@ -106,6 +117,7 @@ function App() {
                 path="/phishing"
                 element={<PhishingAnalyzer />}
               />
+
             </Routes>
 
           </section>
