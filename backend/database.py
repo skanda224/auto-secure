@@ -1,4 +1,4 @@
-
+import time
 import os
 import sqlite3
 import json
@@ -26,13 +26,25 @@ def using_postgres():
     return bool(DATABASE_URL)
 
 
+
+
 def get_connection():
     if using_postgres():
-        return psycopg.connect(
+        start_time = time.perf_counter()
+
+        connection = psycopg.connect(
             DATABASE_URL,
             row_factory=dict_row,
             connect_timeout=15
         )
+
+        elapsed = (time.perf_counter() - start_time) * 1000
+        print(
+            f"[DB TIMING] PostgreSQL connection: {elapsed:.2f} ms",
+            flush=True
+        )
+
+        return connection
 
     connection = sqlite3.connect(DATABASE_NAME, timeout=10)
     connection.row_factory = sqlite3.Row
@@ -40,12 +52,22 @@ def get_connection():
 
 
 def execute(connection, query, params=()):
-    """Use the correct parameter placeholders for each database."""
+    """Use the correct parameter placeholders and record query timing."""
     if using_postgres():
         query = query.replace("?", "%s")
 
-    return connection.execute(query, params)
+        start_time = time.perf_counter()
+        cursor = connection.execute(query, params)
+        elapsed = (time.perf_counter() - start_time) * 1000
 
+        print(
+            f"[DB TIMING] PostgreSQL query: {elapsed:.2f} ms",
+            flush=True
+        )
+
+        return cursor
+
+    return connection.execute(query, params)
 
 def json_value(value):
     """Serialize JSON values consistently across both databases."""
