@@ -2,80 +2,189 @@
 import { useCallback, useEffect, useState } from "react";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+const CACHE_DURATION = 60000;
+const REFRESH_INTERVAL = 30000;
+
+let investigationsCache = {
+  investigations: [],
+  total: 0,
+  timestamp: 0,
+  hasData: false,
+};
+
+let investigationsRequest = null;
+
+async function getInvestigations() {
+  if (investigationsRequest) {
+    return investigationsRequest;
+  }
+
+  investigationsRequest = (async () => {
+    const response = await fetch(`${API_BASE}/api/investigations`);
+
+    if (!response.ok) {
+      throw new Error(`Failed to load investigations (${response.status})`);
+    }
+
+    const data = await response.json();
+
+    const records = Array.isArray(data.investigations)
+      ? data.investigations
+      : [];
+
+    investigationsCache = {
+      investigations: records,
+      total: data.total_investigations ?? records.length,
+      timestamp: Date.now(),
+      hasData: true,
+    };
+
+    return investigationsCache;
+  })();
+
+  try {
+    return await investigationsRequest;
+  } finally {
+    investigationsRequest = null;
+  }
+}
 
 function Investigations() {
-  const [investigations, setInvestigations] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [investigations, setInvestigations] = useState(
+    investigationsCache.investigations
+  );
+  const [total, setTotal] = useState(investigationsCache.total);
+
+  const [loading, setLoading] = useState(
+    !investigationsCache.hasData
+  );
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
 
-  const [form, setForm] = useState({
+  const [formData, setFormData] = useState({
     threat: "",
-    severity: "medium",
     source_ip: "",
+    severity: "high",
     reason: "",
-    detection_method: "Manual",
   });
 
-  const fetchInvestigations = useCallback(async () => {
+  const [selectedInvestigation, setSelectedInvestigation] =
+    useState(null);
+
+  const fetchInvestigations = useCallback(async (showRefresh = false) => {
+    if (showRefresh) {
+      setRefreshing(true);
+    }
+
     try {
       setError("");
 
-      const response = await fetch(
-        `${API_BASE}/api/investigations`
-      );
+      const data = await getInvestigations();
 
-      if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      setInvestigations(data.investigations || []);
-      setTotal(data.total_investigations ?? 0);
+      setInvestigations(data.investigations);
+      setTotal(data.total);
     } catch (err) {
       setError(err.message || "Unable to load investigations.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchInvestigations();
+    const cacheIsFresh =
+      investigationsCache.hasData &&
+      Date.now() - investigationsCache.timestamp < CACHE_DURATION;
 
-    const interval = setInterval(fetchInvestigations, 15000);
+    if (!cacheIsFresh) {
+      fetchInvestigations();
+    }
+
+    const interval = setInterval(() => {
+      fetchInvestigations();
+    }, REFRESH_INTERVAL);
 
     return () => clearInterval(interval);
   }, [fetchInvestigations]);
 
-  const createInvestigation = async (e) => {
-    e.preventDefault();
+  const handleInputChange = (event) => {
+    const { name, value } = event.target;
 
-    if (!form.threat.trim()) {
-      setError("Please enter a threat name.");
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
+
+  const handleCreateInvestigation = async (event) => {
+    event.preventDefault();
+
+    if (!formData.threat.trim() || !formData.source_ip.trim()) {
+      setError("Threat name and source IP are required.");
       return;
     }
 
-    try {
-      setCreating(true);
-      setError("");
-      setSuccess("");
+    setCreating(true);
+    setError("");
+    setSuccess("");
 
+    try {
+      const response = await fetch(`${API_BASE}/api/investigations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not create investigation.");
+      }
+
+      investigationsCache.timestamp = 0;
+
+      setFormData({
+        threat: "",
+        source_ip: "",
+        severity: "high",
+        reason: "",
+      });
+
+      setSuccess("Investigation created successfully.");
+
+      await fetchInvestigations();
+    } catch (err) {
+      setError(err.message || "Failed to create investigation.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleUpdateStatus = async (investigation) => {
+    const newStatus =
+      investigation.status?.toLowerCase() === "closed"
+        ? "Open"
+        : "Closed";
+
+    setUpdatingId(investigation.id);
+    setError("");
+    setSuccess("");
+
+    try {
       const response = await fetch(
-        `${API_BASE}/api/investigations`,
+        `${API_BASE}/api/investigations/${investigation.id}`,
         {
-          method: "POST",
+          method: "PATCH",
           headers: {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            ...form,
-            threat: form.threat.trim(),
-            source_ip: form.source_ip.trim(),
-            reason: form.reason.trim(),
+            status: newStatus,
           }),
         }
       );
@@ -83,57 +192,47 @@ function Investigations() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to create investigation.");
+        throw new Error(data.error || "Could not update investigation.");
       }
 
-      setSuccess("Investigation created successfully!");
+      investigationsCache.timestamp = 0;
 
-      setForm({
-        threat: "",
-        severity: "medium",
-        source_ip: "",
-        reason: "",
-        detection_method: "Manual",
-      });
+      setSuccess(`Investigation marked as ${newStatus}.`);
 
       await fetchInvestigations();
+
+      setSelectedInvestigation((previous) =>
+        previous?.id === investigation.id
+          ? { ...previous, status: newStatus }
+          : previous
+      );
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Failed to update investigation.");
     } finally {
-      setCreating(false);
+      setUpdatingId(null);
     }
   };
 
-  const updateStatus = async (id, status) => {
-    try {
-      setUpdatingId(id);
-      setError("");
-      setSuccess("");
+  const openCount = investigations.filter(
+    (item) => item.status?.toLowerCase() !== "closed"
+  ).length;
 
-      const response = await fetch(
-        `${API_BASE}/api/investigations/${id}`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ status }),
-        }
-      );
+  const criticalCount = investigations.filter(
+    (item) => item.severity?.toLowerCase() === "critical"
+  ).length;
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to update investigation.");
-      }
-
-      setSuccess(`Investigation #${id} updated to ${status}.`);
-
-      await fetchInvestigations();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setUpdatingId(null);
+  const getSeverityClass = (severity) => {
+    switch (severity?.toLowerCase()) {
+      case "critical":
+        return "critical";
+      case "high":
+        return "high";
+      case "medium":
+        return "medium";
+      case "low":
+        return "low";
+      default:
+        return "medium";
     }
   };
 
@@ -142,398 +241,194 @@ function Investigations() {
 
     const parsedDate = new Date(date);
 
-    if (Number.isNaN(parsedDate.getTime())) return date;
+    if (Number.isNaN(parsedDate.getTime())) {
+      return date;
+    }
 
     return parsedDate.toLocaleString();
   };
 
-  const getSeverityStyle = (severity) => {
-    const value = (severity || "").toLowerCase();
-
-    if (value === "critical") {
-      return {
-        background: "rgba(239, 68, 68, 0.15)",
-        color: "#ef4444",
-      };
-    }
-
-    if (value === "high") {
-      return {
-        background: "rgba(249, 115, 22, 0.15)",
-        color: "#f97316",
-      };
-    }
-
-    if (value === "medium") {
-      return {
-        background: "rgba(234, 179, 8, 0.15)",
-        color: "#eab308",
-      };
-    }
-
-    return {
-      background: "rgba(34, 197, 94, 0.15)",
-      color: "#22c55e",
-    };
-  };
-
-  const cardStyle = {
-    background: "var(--card-bg, #172033)",
-    border: "1px solid var(--border-color, #2d3748)",
-    borderRadius: "12px",
-    padding: "20px",
-    marginBottom: "20px",
-  };
-
-  const mutedText = {
-    color: "var(--muted-text, #9ca3af)",
-  };
-
-  const inputStyle = {
-    width: "100%",
-    boxSizing: "border-box",
-    padding: "11px 12px",
-    borderRadius: "8px",
-    border: "1px solid var(--border-color, #374151)",
-    background: "var(--input-bg, #111827)",
-    color: "var(--text-color, #ffffff)",
-    outline: "none",
-  };
-
-  const buttonStyle = {
-    padding: "10px 18px",
-    borderRadius: "8px",
-    border: "none",
-    cursor: "pointer",
-    background: "#2563eb",
-    color: "#ffffff",
-    fontWeight: "600",
-  };
-
   return (
-    <div className="page-container">
-      {/* PAGE HEADER */}
-
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "12px",
-          marginBottom: "24px",
-        }}
-      >
+    <div className="investigations-page">
+      <div className="page-header">
         <div>
-          <h1>Investigations</h1>
-          <p style={mutedText}>
-            Review, create, and manage security investigations.
+          <h1>Security Investigations</h1>
+          <p>
+            Track, manage and investigate detected security threats.
           </p>
         </div>
 
         <button
-          onClick={() => {
-            setLoading(true);
-            fetchInvestigations();
-          }}
-          disabled={loading}
-          style={buttonStyle}
+          className="refresh-btn"
+          onClick={() => fetchInvestigations(true)}
+          disabled={refreshing}
         >
-          {loading ? "Refreshing..." : "↻ Refresh"}
+          {refreshing ? "Refreshing..." : "Refresh"}
         </button>
       </div>
 
-      {/* SUCCESS AND ERROR MESSAGES */}
-
       {error && (
-        <div
-          style={{
-            ...cardStyle,
-            color: "#ef4444",
-            borderColor: "#ef4444",
-          }}
-        >
-          <strong>Error:</strong> {error}
+        <div className="error-message">
+          {error}
         </div>
       )}
 
       {success && (
-        <div
-          style={{
-            ...cardStyle,
-            color: "#22c55e",
-            borderColor: "#22c55e",
-          }}
-        >
-          <strong>Success:</strong> {success}
+        <div className="success-message">
+          {success}
         </div>
       )}
 
-      {/* SUMMARY CARDS */}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: "16px",
-          marginBottom: "24px",
-        }}
-      >
-        <div style={cardStyle}>
-          <p style={mutedText}>Total Investigations</p>
-          <h2 style={{ fontSize: "30px", margin: "8px 0" }}>
-            {total}
-          </h2>
+      <div className="investigation-stats">
+        <div className="stat-card">
+          <h3>Total Investigations</h3>
+          <p>{total}</p>
         </div>
 
-        <div style={cardStyle}>
-          <p style={mutedText}>Open Investigations</p>
-          <h2 style={{ fontSize: "30px", margin: "8px 0" }}>
-            {investigations.filter(
-              (item) => item.status === "Open"
-            ).length}
-          </h2>
+        <div className="stat-card">
+          <h3>Open Investigations</h3>
+          <p>{openCount}</p>
         </div>
 
-        <div style={cardStyle}>
-          <p style={mutedText}>Critical Investigations</p>
-          <h2
-            style={{
-              fontSize: "30px",
-              margin: "8px 0",
-              color: "#ef4444",
-            }}
-          >
-            {investigations.filter(
-              (item) =>
-                (item.severity || "").toLowerCase() === "critical"
-            ).length}
-          </h2>
+        <div className="stat-card">
+          <h3>Critical Investigations</h3>
+          <p>{criticalCount}</p>
         </div>
 
-        <div style={cardStyle}>
-          <p style={mutedText}>Closed Investigations</p>
-          <h2
-            style={{
-              fontSize: "30px",
-              margin: "8px 0",
-              color: "#22c55e",
-            }}
-          >
-            {investigations.filter(
-              (item) => item.status === "Closed"
-            ).length}
-          </h2>
+        <div className="stat-card">
+          <h3>Closed Investigations</h3>
+          <p>{investigations.length - openCount}</p>
         </div>
       </div>
 
-      {/* CREATE INVESTIGATION FORM */}
+      <div className="investigation-create-section">
+        <h2>Create Investigation</h2>
 
-      <div style={cardStyle}>
-        <h2 style={{ marginTop: 0 }}>Create Investigation</h2>
-
-        <form
-          onSubmit={createInvestigation}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: "16px",
-          }}
-        >
-          <div>
-            <label>Threat Name *</label>
+        <form onSubmit={handleCreateInvestigation}>
+          <div className="form-group">
+            <label htmlFor="threat">Threat Name</label>
             <input
-              style={inputStyle}
-              placeholder="Example: Suspicious Login Activity"
-              value={form.threat}
-              onChange={(e) =>
-                setForm({ ...form, threat: e.target.value })
-              }
+              id="threat"
+              name="threat"
+              type="text"
+              value={formData.threat}
+              onChange={handleInputChange}
+              placeholder="Example: Brute Force Attack"
               required
             />
           </div>
 
-          <div>
-            <label>Severity</label>
-            <select
-              style={inputStyle}
-              value={form.severity}
-              onChange={(e) =>
-                setForm({ ...form, severity: e.target.value })
-              }
-            >
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
-          </div>
-
-          <div>
-            <label>Source IP</label>
+          <div className="form-group">
+            <label htmlFor="source_ip">Source IP</label>
             <input
-              style={inputStyle}
-              placeholder="Example: 192.0.2.77"
-              value={form.source_ip}
-              onChange={(e) =>
-                setForm({ ...form, source_ip: e.target.value })
-              }
+              id="source_ip"
+              name="source_ip"
+              type="text"
+              value={formData.source_ip}
+              onChange={handleInputChange}
+              placeholder="Example: 192.0.2.56"
+              required
             />
           </div>
 
-          <div>
-            <label>Detection Method</label>
+          <div className="form-group">
+            <label htmlFor="severity">Severity</label>
             <select
-              style={inputStyle}
-              value={form.detection_method}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  detection_method: e.target.value,
-                })
-              }
+              id="severity"
+              name="severity"
+              value={formData.severity}
+              onChange={handleInputChange}
             >
-              <option value="Manual">Manual</option>
-              <option value="Rule-based">Rule-based</option>
-              <option value="Machine Learning">Machine Learning</option>
-              <option value="Hybrid">Hybrid</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
             </select>
           </div>
 
-          <div style={{ gridColumn: "1 / -1" }}>
-            <label>Investigation Reason</label>
+          <div className="form-group">
+            <label htmlFor="reason">Investigation Reason</label>
             <textarea
-              style={{
-                ...inputStyle,
-                minHeight: "90px",
-                resize: "vertical",
-              }}
-              placeholder="Describe why this investigation was created..."
-              value={form.reason}
-              onChange={(e) =>
-                setForm({ ...form, reason: e.target.value })
-              }
+              id="reason"
+              name="reason"
+              value={formData.reason}
+              onChange={handleInputChange}
+              placeholder="Describe why this investigation is required..."
+              rows="3"
             />
           </div>
 
-          <div>
-            <button
-              type="submit"
-              disabled={creating}
-              style={{
-                ...buttonStyle,
-                opacity: creating ? 0.6 : 1,
-              }}
-            >
-              {creating ? "Creating..." : "+ Create Investigation"}
-            </button>
-          </div>
+          <button type="submit" disabled={creating}>
+            {creating ? "Creating..." : "Create Investigation"}
+          </button>
         </form>
       </div>
 
-      {/* INVESTIGATION RECORDS */}
+      <div className="investigation-records-section">
+        <h2>Investigation Records</h2>
 
-      <div style={cardStyle}>
-        <h2 style={{ marginTop: 0 }}>Investigation Records</h2>
-
-        {loading && investigations.length === 0 ? (
-          <p style={mutedText}>Loading investigations...</p>
+        {loading ? (
+          <p>Loading investigations...</p>
         ) : investigations.length === 0 ? (
-          <p style={mutedText}>No investigations found.</p>
+          <p>No investigations found.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                textAlign: "left",
-                minWidth: "1000px",
-              }}
-            >
+          <div className="table-responsive">
+            <table className="investigations-table">
               <thead>
                 <tr>
-                  {[
-                    "ID",
-                    "Threat",
-                    "Source IP",
-                    "Severity",
-                    "Method",
-                    "Status",
-                    "Created At",
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      style={{
-                        padding: "14px 12px",
-                        borderBottom: "1px solid var(--border-color, #374151)",
-                        ...mutedText,
-                        fontSize: "13px",
-                      }}
-                    >
-                      {heading}
-                    </th>
-                  ))}
+                  <th>ID</th>
+                  <th>Threat</th>
+                  <th>Source IP</th>
+                  <th>Severity</th>
+                  <th>Detection Method</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
 
               <tbody>
                 {investigations.map((item) => (
                   <tr key={item.id}>
-                    <td style={{ padding: "14px 12px" }}>
-                      #{item.id}
-                    </td>
+                    <td>#{item.id}</td>
+                    <td>{item.threat || "Unknown"}</td>
+                    <td>{item.source_ip || "N/A"}</td>
 
-                    <td style={{ padding: "14px 12px" }}>
-                      <strong>{item.threat || "Unknown Threat"}</strong>
-                    </td>
-
-                    <td style={{ padding: "14px 12px" }}>
-                      {item.source_ip || "N/A"}
-                    </td>
-
-                    <td style={{ padding: "14px 12px" }}>
+                    <td>
                       <span
-                        style={{
-                          ...getSeverityStyle(item.severity),
-                          padding: "5px 10px",
-                          borderRadius: "20px",
-                          fontSize: "12px",
-                          fontWeight: "600",
-                        }}
+                        className={`severity-badge ${getSeverityClass(
+                          item.severity
+                        )}`}
                       >
-                        {(item.severity || "Unknown").toUpperCase()}
+                        {item.severity || "Unknown"}
                       </span>
                     </td>
 
-                    <td style={{ padding: "14px 12px" }}>
-                      {item.detection_method || "N/A"}
-                    </td>
+                    <td>{item.detection_method || "N/A"}</td>
 
-                    <td style={{ padding: "14px 12px" }}>
-                      <select
-                        value={item.status || "Open"}
-                        disabled={updatingId === item.id}
-                        onChange={(e) =>
-                          updateStatus(item.id, e.target.value)
-                        }
-                        style={{
-                          ...inputStyle,
-                          minWidth: "135px",
-                          padding: "7px",
-                        }}
+                    <td>{item.status || "Open"}</td>
+
+                    <td>{formatDate(item.created_at)}</td>
+
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInvestigation(item)}
                       >
-                        <option value="Open">Open</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Closed">Closed</option>
-                      </select>
+                        View
+                      </button>
 
-                      {updatingId === item.id && (
-                        <small style={mutedText}> Updating...</small>
-                      )}
-                    </td>
-
-                    <td style={{ padding: "14px 12px" }}>
-                      {formatDate(item.created_at)}
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateStatus(item)}
+                        disabled={updatingId === item.id}
+                      >
+                        {updatingId === item.id
+                          ? "Updating..."
+                          : item.status?.toLowerCase() === "closed"
+                            ? "Reopen"
+                            : "Close"}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -543,48 +438,58 @@ function Investigations() {
         )}
       </div>
 
-      {/* INVESTIGATION DETAILS */}
+      {selectedInvestigation && (
+        <div className="investigation-details-section">
+          <div className="details-header">
+            <h2>Investigation Details</h2>
 
-      {investigations.length > 0 && (
-        <div style={cardStyle}>
-          <h2 style={{ marginTop: 0 }}>Investigation Details</h2>
-
-          {investigations.map((item) => (
-            <div
-              key={item.id}
-              style={{
-                padding: "14px 0",
-                borderBottom: "1px solid var(--border-color, #374151)",
-              }}
+            <button
+              type="button"
+              onClick={() => setSelectedInvestigation(null)}
             >
-              <h3 style={{ margin: "0 0 8px" }}>
-                #{item.id} — {item.threat}
-              </h3>
+              Close Details
+            </button>
+          </div>
 
-              <p style={mutedText}>
-                <strong>Severity:</strong>{" "}
-                {(item.severity || "Unknown").toUpperCase()}
-              </p>
+          <p>
+            <strong>Investigation ID:</strong>{" "}
+            #{selectedInvestigation.id}
+          </p>
 
-              <p style={mutedText}>
-                <strong>Status:</strong> {item.status || "Unknown"}
-              </p>
+          <p>
+            <strong>Threat:</strong>{" "}
+            {selectedInvestigation.threat || "N/A"}
+          </p>
 
-              <p style={mutedText}>
-                <strong>Reason:</strong>{" "}
-                {item.reason || "No reason provided"}
-              </p>
+          <p>
+            <strong>Source IP:</strong>{" "}
+            {selectedInvestigation.source_ip || "N/A"}
+          </p>
 
-              <p style={mutedText}>
-                <strong>Source IP:</strong> {item.source_ip || "N/A"}
-              </p>
+          <p>
+            <strong>Severity:</strong>{" "}
+            {selectedInvestigation.severity || "N/A"}
+          </p>
 
-              <p style={mutedText}>
-                <strong>Detection Method:</strong>{" "}
-                {item.detection_method || "N/A"}
-              </p>
-            </div>
-          ))}
+          <p>
+            <strong>Detection Method:</strong>{" "}
+            {selectedInvestigation.detection_method || "N/A"}
+          </p>
+
+          <p>
+            <strong>Status:</strong>{" "}
+            {selectedInvestigation.status || "Open"}
+          </p>
+
+          <p>
+            <strong>Reason:</strong>{" "}
+            {selectedInvestigation.reason || "No reason provided."}
+          </p>
+
+          <p>
+            <strong>Created At:</strong>{" "}
+            {formatDate(selectedInvestigation.created_at)}
+          </p>
         </div>
       )}
     </div>

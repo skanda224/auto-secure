@@ -1,8 +1,21 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const REQUEST_TIMEOUT = 12000;
+const CACHE_DURATION = 60000;
+const REFRESH_INTERVAL = 60000;
+
+// Shared cache survives navigation between pages.
+let threatMapCache = {
+  events: [],
+  alerts: [],
+  timestamp: 0,
+  hasData: false,
+};
+
+// Shared request prevents duplicate initial requests.
+let activeRequest = null;
 
 function getLocationStatus(ip) {
   if (!ip) return "Unknown";
@@ -58,60 +71,107 @@ async function fetchWithTimeout(url) {
   }
 }
 
+function getThreatData() {
+  if (!activeRequest) {
+    activeRequest = Promise.allSettled([
+      fetchWithTimeout(`${API_BASE}/api/events`),
+      fetchWithTimeout(`${API_BASE}/api/saved-alerts`),
+    ]).finally(() => {
+      activeRequest = null;
+    });
+  }
+
+  return activeRequest;
+}
+
 function ThreatMap() {
-  const [events, setEvents] = useState([]);
-  const [alerts, setAlerts] = useState([]);
+  const [events, setEvents] = useState(threatMapCache.events);
+  const [alerts, setAlerts] = useState(threatMapCache.alerts);
   const [selectedThreat, setSelectedThreat] = useState(null);
-  const [loading, setLoading] = useState(true);
+
+  const [loading, setLoading] = useState(
+    !threatMapCache.hasData
+  );
+
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+
+  const mountedRef = useRef(false);
 
   const fetchThreatData = useCallback(async (manual = false) => {
     if (manual) {
       setRefreshing(true);
     }
 
-    const results = await Promise.allSettled([
-      fetchWithTimeout(`${API_BASE}/api/events`),
-      fetchWithTimeout(`${API_BASE}/api/saved-alerts`),
-    ]);
+    try {
+      const results = await getThreatData();
 
-    const errors = [];
+      const errors = [];
 
-    if (results[0].status === "fulfilled") {
-      setEvents(results[0].value.events || []);
-    } else {
-      errors.push(
-        `Events: ${results[0].reason.message || "Request failed"}`
-      );
+      let updatedEvents = threatMapCache.events;
+      let updatedAlerts = threatMapCache.alerts;
+
+      if (results[0].status === "fulfilled") {
+        updatedEvents = results[0].value.events || [];
+      } else {
+        errors.push(
+          `Events: ${results[0].reason.message || "Request failed"}`
+        );
+      }
+
+      if (results[1].status === "fulfilled") {
+        updatedAlerts = results[1].value.alerts || [];
+      } else {
+        errors.push(
+          `Saved alerts: ${results[1].reason.message || "Request failed"}`
+        );
+      }
+
+      if (results.some((result) => result.status === "fulfilled")) {
+        threatMapCache = {
+          events: updatedEvents,
+          alerts: updatedAlerts,
+          timestamp: Date.now(),
+          hasData: true,
+        };
+      }
+
+      if (!mountedRef.current) return;
+
+      setEvents(updatedEvents);
+      setAlerts(updatedAlerts);
+      setError(errors.join(" | "));
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err.message || "Unable to load threat data.");
+      }
+    } finally {
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-
-    if (results[1].status === "fulfilled") {
-      setAlerts(results[1].value.alerts || []);
-    } else {
-      errors.push(
-        `Saved alerts: ${results[1].reason.message || "Request failed"}`
-      );
-    }
-
-    setError(
-      errors.length > 0
-        ? errors.join(" | ")
-        : ""
-    );
-
-    setLoading(false);
-    setRefreshing(false);
   }, []);
 
   useEffect(() => {
-    fetchThreatData();
+    mountedRef.current = true;
+
+    const cacheIsFresh =
+      threatMapCache.hasData &&
+      Date.now() - threatMapCache.timestamp < CACHE_DURATION;
+
+    if (!cacheIsFresh) {
+      fetchThreatData();
+    }
 
     const interval = setInterval(() => {
       fetchThreatData();
-    }, 15000);
+    }, REFRESH_INTERVAL);
 
-    return () => clearInterval(interval);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(interval);
+    };
   }, [fetchThreatData]);
 
   const criticalCount = alerts.filter(
@@ -178,9 +238,7 @@ function ThreatMap() {
 
       {error && (
         <div className="panel">
-          <p className="risk-critical">
-            {error}
-          </p>
+          <p className="risk-critical">{error}</p>
           <p>
             Successfully loaded data remains available.
             Check your backend connection for the failed request.
@@ -244,25 +302,9 @@ function ThreatMap() {
               </div>
 
               <div className="map-message">
-
-                <div className="map-message-icon">🌐</div>
-
-                <h2>Threat Activity Monitoring</h2>
-
-                <p>
-                  {events.length} security events and {alerts.length} saved
-                  alerts received from the backend.
-                </p>
-
-                <p>
-                  Geographic attack locations are unavailable because the
-                  current source IPs are private or reserved test addresses.
-                </p>
-
-                <span className="map-status">
-                  ● LIVE DATA REFRESHES EVERY 15 SECONDS
-                </span>
-
+                <div className="map-message-icon">
+                  🌍 LIVE DATA REFRESHES EVERY 60 SECONDS
+                </div>
               </div>
 
             </div>
@@ -338,13 +380,10 @@ function ThreatMap() {
                     style={{ cursor: "pointer" }}
                   >
                     <span>{event.source_ip || "Unknown"}</span>
-
                     <span>{event.event_type || "Unknown"}</span>
-
                     <span className={getSeverityClass(event.severity)}>
                       {event.severity || "Unknown"}
                     </span>
-
                     <span>{getLocationStatus(event.source_ip)}</span>
                   </div>
                 ))}
@@ -388,13 +427,10 @@ function ThreatMap() {
                     style={{ cursor: "pointer" }}
                   >
                     <span>{alert.source_ip || "Unknown"}</span>
-
                     <span>{alert.threat || "Unknown"}</span>
-
                     <span className={getSeverityClass(alert.severity)}>
                       {alert.severity || "Unknown"}
                     </span>
-
                     <span>{alert.detection_method || "Unknown"}</span>
                   </div>
                 ))}
