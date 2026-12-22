@@ -1,4 +1,3 @@
-
 from flask_cors import CORS
 from flask import Flask, jsonify, request
 
@@ -20,6 +19,7 @@ from database import (
     update_investigation_status,
     save_ioc,
     fetch_iocs,
+    update_ioc_assessment,
     save_otx_lookup,
     fetch_otx_history
 )
@@ -32,10 +32,10 @@ from app.services.otx_service import lookup_otx
 
 app = Flask(__name__)
 
-# Initialize database for local and cloud deployment
+# Initialize database
 init_db()
 
-# Allow frontend to communicate with backend
+# Frontend CORS configuration
 CORS(app, resources={
     r"/api/*": {
         "origins": [
@@ -48,7 +48,7 @@ CORS(app, resources={
 
 
 # ==========================================
-# AUTOMATION HELPER
+# AUTOMATION HELPERS
 # ==========================================
 
 def get_enabled_automation(name):
@@ -148,7 +148,6 @@ def create_event():
         alert["detection_method"] = "Rule-based"
         save_alert(alert)
 
-        # Threat Notification
         if alert.get("severity") in ["high", "critical"]:
             workflow = get_enabled_automation("Threat Notification")
 
@@ -160,7 +159,6 @@ def create_event():
                     "status": "Success" if executed else "Not recorded"
                 })
 
-        # Critical Alert Response
         if alert.get("severity") == "critical":
             workflow = get_enabled_automation("Critical Alert Response")
 
@@ -243,7 +241,6 @@ def simulate_security_event():
             "error": "Invalid severity"
         }), 400
 
-    # Validate source IP
     try:
         ipaddress.ip_address(event["source_ip"])
     except ValueError:
@@ -251,29 +248,23 @@ def simulate_security_event():
             "error": "Invalid source IP address"
         }), 400
 
-    # Validate optional ML features
     if flow is not None and not isinstance(flow, dict):
         return jsonify({
             "error": "Features must be a dictionary"
         }), 400
 
     try:
-        # Run detection before saving, so invalid ML features
-        # do not create an incomplete event.
         alert = detect_hybrid(event, flow)
 
-        # Save event exactly once
         save_event(event)
 
         automation_results = []
         investigation = None
 
-        # Save only non-benign alerts
         if alert and alert.get("threat") != "Benign Network Activity":
 
             save_alert(alert)
 
-            # Threat Notification automation
             if alert.get("severity") in ["high", "critical"]:
 
                 workflow = get_enabled_automation(
@@ -290,7 +281,6 @@ def simulate_security_event():
                         "status": "Success" if executed else "Not recorded"
                     })
 
-            # Critical Alert Response automation
             if alert.get("severity") == "critical":
 
                 workflow = get_enabled_automation(
@@ -442,7 +432,7 @@ def hybrid_detect():
     for field in required_fields:
         if not isinstance(event.get(field), str) or not event[field].strip():
             return jsonify({
-                "error": f"Missing or invalid event field: {field}"
+                "error": f"Missing or invalid field: {field}"
             }), 400
 
     if event["severity"] not in ["low", "medium", "high", "critical"]:
@@ -667,7 +657,7 @@ def toggle_automation(automation_id):
 
 
 # ==========================================
-# 13. IOC VALIDATION
+# 13. IOC VALIDATION AND ASSESSMENT
 # ==========================================
 
 def validate_ioc(value, indicator_type):
@@ -719,6 +709,104 @@ def validate_ioc(value, indicator_type):
         )
 
     return False
+
+
+def get_validation_text(validation):
+    """Extract readable validation text from OTX responses."""
+
+    messages = []
+
+    def collect(item):
+        if item is None:
+            return
+
+        if isinstance(item, str):
+            messages.append(item)
+
+        elif isinstance(item, dict):
+            for key in ("message", "name", "description", "value"):
+                value = item.get(key)
+
+                if isinstance(value, (str, int, float)):
+                    messages.append(str(value))
+
+            for key, value in item.items():
+                if key not in (
+                    "message",
+                    "name",
+                    "description",
+                    "value"
+                ):
+                    if isinstance(value, (dict, list, tuple)):
+                        collect(value)
+
+        elif isinstance(item, (list, tuple)):
+            for value in item:
+                collect(value)
+
+    collect(validation)
+
+    return " ".join(messages).strip()
+
+
+def assess_otx_result(result):
+    """
+    Assess an IOC using OTX validation and pulse information.
+
+    Pulse counts alone never establish a High or Critical threat.
+    """
+
+    validation_text = get_validation_text(
+        (result.get("details") or {}).get("validation")
+    ).lower()
+
+    is_explicit_false_positive = (
+        "known false positive" in validation_text
+        or "contained in whitelisted prefix" in validation_text
+        or bool(re.search(r"\bwhitelisted domain\b", validation_text))
+    )
+
+    if is_explicit_false_positive:
+
+        status = (
+            "Known False Positive"
+            if "false positive" in validation_text
+            else "Whitelisted"
+        )
+
+        risk_level = "Low"
+
+        reason = (
+            "OTX returned explicit false-positive "
+            "or whitelist validation."
+        )
+
+    elif (result.get("pulse_count") or 0) > 0:
+
+        status = "Needs Review"
+        risk_level = "Medium"
+
+        reason = (
+            "OTX has pulse references, but pulse counts alone "
+            "do not prove malicious activity."
+        )
+
+    else:
+
+        status = "Unverified"
+        risk_level = "Unknown"
+
+        reason = (
+            "OTX returned no pulse references "
+            "or conclusive validation."
+        )
+
+    return {
+        "status": status,
+        "risk_level": risk_level,
+        "confidence": None,
+        "reason": reason
+    }
 
 
 # ==========================================
@@ -783,6 +871,16 @@ def create_ioc():
 
                 history_record = save_otx_lookup(result)
 
+                assessment = assess_otx_result(result)
+
+                update_ioc_assessment(
+                    value,
+                    indicator_type,
+                    assessment["status"],
+                    assessment["risk_level"],
+                    assessment["confidence"]
+                )
+
                 executed = record_automation_execution(
                     workflow["id"]
                 )
@@ -793,6 +891,8 @@ def create_ioc():
                     "action": "Threat Intelligence Lookup",
                     "threat_status": result.get("threat_status"),
                     "pulse_count": result.get("pulse_count", 0),
+                    "risk_level": assessment["risk_level"],
+                    "ioc_status": assessment["status"],
                     "history_id": history_record["id"]
                 }
 
@@ -812,6 +912,14 @@ def create_ioc():
                     "error": "Unexpected enrichment error"
                 }
 
+    stored_ioc = next(
+        (
+            item for item in fetch_iocs()
+            if item["id"] == ioc_id
+        ),
+        None
+    )
+
     return jsonify({
         "message": message,
         "duplicate": not created,
@@ -819,9 +927,18 @@ def create_ioc():
             "id": ioc_id,
             "value": value,
             "type": indicator_type,
-            "status": "Unverified",
-            "risk_level": "Unknown",
-            "confidence": None
+            "status": (
+                stored_ioc.get("status", "Unverified")
+                if stored_ioc else "Unverified"
+            ),
+            "risk_level": (
+                stored_ioc.get("risk_level", "Unknown")
+                if stored_ioc else "Unknown"
+            ),
+            "confidence": (
+                stored_ioc.get("confidence")
+                if stored_ioc else None
+            )
         },
         "automation": automation_result
     }), status_code
@@ -882,9 +999,23 @@ def otx_lookup():
 
         history_record = save_otx_lookup(result)
 
+        assessment = assess_otx_result(result)
+
+        ioc_updated = update_ioc_assessment(
+            value,
+            indicator_type,
+            assessment["status"],
+            assessment["risk_level"],
+            assessment["confidence"]
+        )
+
         return jsonify({
             "message": "OTX lookup completed and saved successfully",
             "result": result,
+            "ioc_assessment": {
+                **assessment,
+                "record_updated": ioc_updated
+            },
             "history_id": history_record["id"],
             "checked_at": history_record["checked_at"]
         }), 200

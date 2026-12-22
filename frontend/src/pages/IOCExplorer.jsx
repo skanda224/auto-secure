@@ -13,6 +13,7 @@ function IOCExplorer() {
 
   const [result, setResult] = useState(null);
   const [otxResult, setOtxResult] = useState(null);
+  const [iocAssessment, setIocAssessment] = useState(null);
 
   const [iocs, setIocs] = useState(iocCache.data ?? []);
   const [otxHistory, setOtxHistory] = useState(
@@ -158,6 +159,7 @@ function IOCExplorer() {
       setOtxLoading(true);
       setOtxError("");
       setOtxResult(null);
+      setIocAssessment(null);
 
       const response = await fetch(`${API_BASE}/api/otx/lookup`, {
         method: "POST",
@@ -177,24 +179,18 @@ function IOCExplorer() {
       }
 
       setOtxResult(data.result);
-      await fetchOTXHistory(true);
+      setIocAssessment(data.ioc_assessment || null);
+
+      // Immediately refresh both tables after successful OTX lookup.
+      await Promise.all([
+        fetchIOCs(true),
+        fetchOTXHistory(true),
+      ]);
     } catch (err) {
       setOtxError(err.message || "Unable to connect to OTX");
     } finally {
       setOtxLoading(false);
     }
-  };
-
-  const formatDate = (date) => {
-    if (!date) return "Unknown";
-
-    const parsedDate = new Date(date);
-
-    if (Number.isNaN(parsedDate.getTime())) {
-      return "Unknown";
-    }
-
-    return parsedDate.toLocaleString();
   };
 
   const getValidationMessages = () => {
@@ -218,6 +214,17 @@ function IOCExplorer() {
     }
 
     return [String(validation)];
+  };
+
+  const getRiskClass = (risk) => {
+    const value = (risk || "Unknown").toLowerCase();
+
+    if (value === "critical") return "risk-critical";
+    if (value === "high") return "risk-high";
+    if (value === "medium") return "risk-medium";
+    if (value === "low") return "risk-low";
+
+    return "risk-unknown";
   };
 
   return (
@@ -246,6 +253,7 @@ function IOCExplorer() {
             onChange={(e) => {
               setType(e.target.value);
               setOtxResult(null);
+              setIocAssessment(null);
               setResult(null);
             }}
             disabled={loading || otxLoading}
@@ -262,6 +270,7 @@ function IOCExplorer() {
             onChange={(e) => {
               setIoc(e.target.value);
               setOtxResult(null);
+              setIocAssessment(null);
               setResult(null);
               setOtxError("");
             }}
@@ -334,7 +343,7 @@ function IOCExplorer() {
           </div>
 
           <div className="analysis-message">
-            <span>ℹ️</span>
+            <span>INFO</span>
             <div>
               <strong>IOC registration completed</strong>
               <p>
@@ -388,9 +397,39 @@ function IOCExplorer() {
             </div>
           </div>
 
+          {iocAssessment && (
+            <div className="analysis-message">
+              <span>ASSESSMENT</span>
+              <div>
+                <strong>Saved IOC Risk Assessment</strong>
+
+                <p>
+                  Status: {iocAssessment.status || "Unverified"}
+                </p>
+
+                <p>
+                  Risk Level: {iocAssessment.risk_level || "Unknown"}
+                </p>
+
+                <p>
+                  Confidence: {iocAssessment.confidence ?? "Not available"}
+                </p>
+
+                <p>
+                  Database Updated:{" "}
+                  {iocAssessment.record_updated ? "Yes" : "No"}
+                </p>
+
+                <p>
+                  {iocAssessment.reason}
+                </p>
+              </div>
+            </div>
+          )}
+
           {getValidationMessages().length > 0 && (
             <div className="analysis-message">
-              <span>ℹ️</span>
+              <span>INFO</span>
               <div>
                 <strong>OTX Validation Information</strong>
                 {getValidationMessages().map((message, index) => (
@@ -401,7 +440,7 @@ function IOCExplorer() {
           )}
 
           <div className="analysis-message">
-            <span>🛡️</span>
+            <span>SECURITY</span>
             <div>
               <strong>Threat Intelligence Interpretation</strong>
               <p>
@@ -443,7 +482,11 @@ function IOCExplorer() {
               <div className="ioc-row" key={item.id}>
                 <span>{item.indicator_value}</span>
                 <span>{item.indicator_type}</span>
-                <span>{item.risk_level || "Unknown"}</span>
+                <span>
+                  <span className={getRiskClass(item.risk_level)}>
+                    {item.risk_level || "Unknown"}
+                  </span>
+                </span>
                 <span>{item.status || "Unverified"}</span>
               </div>
             ))
@@ -480,7 +523,6 @@ function IOCExplorer() {
                 <span>{item.indicator_type}</span>
                 <span>{item.pulse_count ?? 0}</span>
                 <span>{item.threat_status || "Unknown"}</span>
-                <span>{formatDate(item.checked_at)}</span>
               </div>
             ))
           )}

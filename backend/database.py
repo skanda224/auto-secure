@@ -586,6 +586,44 @@ def fetch_iocs():
         connection.close()
 
 
+
+
+def update_ioc_assessment(
+    indicator_value,
+    indicator_type,
+    status,
+    risk_level,
+    confidence=None
+):
+    """Update an IOC record after threat-intelligence enrichment."""
+
+    connection = get_connection()
+
+    try:
+        cursor = execute(connection, """
+            UPDATE ioc_records
+            SET status = ?,
+                risk_level = ?,
+                confidence = ?
+            WHERE LOWER(indicator_value) = LOWER(?)
+              AND LOWER(indicator_type) = LOWER(?)
+        """, (
+            status,
+            risk_level,
+            confidence,
+            indicator_value.strip(),
+            indicator_type.strip()
+        ))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        connection.close()
+
+
+
 # ==========================================
 # OTX LOOKUP HISTORY
 # ==========================================
