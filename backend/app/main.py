@@ -1,3 +1,4 @@
+
 from flask_cors import CORS
 from flask import Flask, jsonify, request
 
@@ -753,6 +754,9 @@ def assess_otx_result(result):
     """
     Assess an IOC using OTX validation and pulse information.
 
+    Explicit false-positive and whitelist validation takes priority
+    over pulse counts.
+
     Pulse counts alone never establish a High or Critical threat.
     """
 
@@ -764,6 +768,8 @@ def assess_otx_result(result):
         "known false positive" in validation_text
         or "contained in whitelisted prefix" in validation_text
         or bool(re.search(r"\bwhitelisted domain\b", validation_text))
+        or "whitelisted hash" in validation_text
+        or "whitelist hash" in validation_text
     )
 
     if is_explicit_false_positive:
